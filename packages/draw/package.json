@@ -1,0 +1,31 @@
+{
+  "name": "@quillen-labs/draw",
+  "version": "0.4.1-preview.0",
+  "private": true,
+  "license": "MIT",
+  "author": "Quillen Labs",
+  "type": "module",
+  "description": "Offline Canvas 2D editor with freehand drawing, shapes, editable JSON and PNG export.",
+  "keywords": [
+    "quillen-labs",
+    "quillendraw",
+    "drawing",
+    "canvas",
+    "whiteboard"
+  ],
+  "homepage": "https://quillenlabs.com/play/quillendraw/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/quillen-labs/engines.git",
+    "directory": "packages/draw"
+  },
+  "bugs": {
+    "url": "https://github.com/quillen-labs/engines/issues"
+  },
+  "exports": {
+    ".": "./src/editor.js",
+    "./core": "./src/core.js",
+    "./export": "./src/renderer.js",
+    "./style.css": "./src/style.css"
+  }
+}

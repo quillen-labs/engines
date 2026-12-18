@@ -1,0 +1,55 @@
+{
+  "name": "@quillen-labs/text",
+  "version": "0.5.0-alpha.2",
+  "private": true,
+  "license": "MIT",
+  "author": "Quillen Labs",
+  "type": "module",
+  "description": "Configurable rich text and plain text editor with an optional React adapter.",
+  "keywords": [
+    "quillen-labs",
+    "quillentext",
+    "rich-text",
+    "prosemirror",
+    "editor"
+  ],
+  "homepage": "https://quillenlabs.com/play/quillentext/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/quillen-labs/engines.git",
+    "directory": "packages/text"
+  },
+  "bugs": {
+    "url": "https://github.com/quillen-labs/engines/issues"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "lucide": "1.94.0",
+    "orderedmap": "2.1.1",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-transform": "1.13.0",
+    "prosemirror-view": "1.44.4"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "exports": {
+    ".": "./src/editor.js",
+    "./react": "./src/react.js",
+    "./style.css": "./src/style.css"
+  }
+}

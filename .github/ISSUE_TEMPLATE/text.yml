@@ -1,0 +1,23 @@
+name: QuillenText bug
+description: Report a reproducible QuillenText problem using synthetic data.
+labels: [bug, "engine:text"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Package version and browser
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Include a small synthetic example. Remove secrets and personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true

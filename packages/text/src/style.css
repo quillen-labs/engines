@@ -1,0 +1,58 @@
+@import 'prosemirror-view/style/prosemirror.css';
+@import 'prosemirror-tables/style/tables.css';
+@import './controls.css';
+
+
+.qt {
+  background: var(--qt-paper, white);
+  color: var(--qt-ink, #282820);
+  font: 14px/1.5 var(--ui);
+  --line: var(--qt-rule, #e4e3df);
+  --accent: var(--qt-accent, #22665e);
+  --wash: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.qt *, .qt *::before, .qt *::after { box-sizing: border-box }
+.qt .ProseMirror {
+  outline:0; cursor:text; min-height:var(--qt-height, 280px); padding:var(--qt-padding, 24px);
+  font:var(--qt-font, 17px/1.7 system-ui,sans-serif); overflow-wrap:anywhere; caret-color:var(--accent)
+}
+.qt .ProseMirror :is(h1,h2,h3) { line-height:1.16; margin:1.25em 0 .58em; letter-spacing:-.03em; font-weight:600 }
+.qt .ProseMirror h1 { font-size:clamp(34px,4.2vw,52px) }
+.qt .ProseMirror h2 { font-size:1.62em }
+.qt .ProseMirror h3 { font-size:1.27em }
+.qt .ProseMirror > :first-child { margin-top:0 }
+.qt .ProseMirror p { margin:0 0 .9em }
+.qt .ProseMirror li p { margin:0 }
+.qt .ProseMirror :is(ul,ol) { padding-left:1.5em }
+.qt .ProseMirror a { color:var(--accent); text-underline-offset:3px }
+.qt .ProseMirror blockquote { border-left:3px solid var(--accent); margin:1.45em 0; padding-left:1.15em; color:var(--accent); font-style:italic; font-size:1.13em }
+.qt .ProseMirror blockquote p:last-child { margin-bottom:0 }
+.qt [hidden] {display:none!important}
+.qt .qt-field {display:block; width:100%; min-width:0; border:0; background:none; color:inherit; border-radius:inherit; resize:vertical; font:inherit}
+.qt :is(.ProseMirror,.qt-field) {
+  font-size:var(--qt-fontSize,17px); line-height:var(--qt-lineHeight,1.6); padding:var(--qt-padding,24px);
+}
+.qt .ProseMirror p {margin:0 0 var(--qt-gap,12px);text-indent:var(--qt-indent,0)}
+.qt .ProseMirror :is(li,th,td,blockquote) p {text-indent:0}
+.qt .ProseMirror p:last-child {margin-bottom:0}
+.qt .qt-field {text-indent:var(--qt-indent,0)}
+.qt-empty::before {content:attr(aria-placeholder);float:left;height:0;opacity:.5;pointer-events:none}
+.qt-disabled {opacity:.62}
+.qt .qt-stats,.qt .qt-layout {display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);font-size:13px;padding:12px 18px}
+.qt .qt-sheet .ProseMirror>p {text-indent:var(--qt-paragraphIndent,var(--qt-indent,0));margin-top:var(--qt-before,0);margin-bottom:var(--qt-after,var(--qt-gap,12px))}
+.qt .qt-stats {font-variant-numeric:tabular-nums;color:color-mix(in srgb,currentColor 75%,transparent)}
+.qt .qt-layout {gap:14px}
+.qt-layout label {display:grid;grid-template-columns:1fr auto;align-items:center;flex:1;min-width:135px}
+.qt-layout input {grid-row:2;grid-column:span 2;width:100%;accent-color:var(--accent);margin:7px 0 0}
+.qt-layout output {font-variant-numeric:tabular-nums;color:var(--accent)}
+.qt .ProseMirror table {overflow-wrap:anywhere}
+.qt .ProseMirror :is(td,th) {border:1px solid color-mix(in srgb,currentColor 30%,transparent);padding:.4em;font-size:.92em;min-width:0}
+.qt .ProseMirror th {background:var(--wash);text-align:left}
+.qt .ProseMirror .selectedCell:after {background:color-mix(in srgb,var(--accent) 25%,transparent)}
+.qt .ProseMirror figure.image {margin:1em auto;max-width:100%;text-align:center;cursor:pointer}
+.qt .ProseMirror figure.image-style-align-left {margin-left:0}
+.qt .ProseMirror figure.image-style-align-right {margin-right:0}
+.qt .ProseMirror img {width:100%;display:block}
+.qt .ProseMirror figure figcaption {font:14px/1.5 system-ui;margin-top:6px}
+.qt-asset {padding:16px;background:var(--wash);font:14px system-ui}
+.qt .ProseMirror figure.ProseMirror-selectednode {outline:2px solid var(--accent);outline-offset:3px}

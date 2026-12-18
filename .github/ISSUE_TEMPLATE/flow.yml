@@ -1,0 +1,23 @@
+name: QuillenFlow bug
+description: Report a reproducible QuillenFlow problem using synthetic data.
+labels: [bug, "engine:flow"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Package version and browser
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Include a small synthetic example. Remove secrets and personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true

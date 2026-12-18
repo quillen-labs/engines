@@ -1,0 +1,331 @@
+.qf-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: #f8f9fc;
+  --qf-card: #fff;
+  --qf-fg: #222338;
+  --qf-line: #d8dce8;
+  --qf-muted: #686d84;
+  font:
+    14px/1.45 'Segoe UI',
+    sans-serif;
+  color: var(--qf-fg);
+  &.qf-dark {
+    background: #181922;
+    --qf-card: #242632;
+    --qf-fg: #faf9ff;
+    --qf-line: #48495d;
+    --qf-muted: #babcd1;
+  }
+  .react-flow {
+    flex: 1;
+    background: transparent;
+  }
+  .react-flow__node-card {
+    width: 192px;
+    height: 86px;
+  }
+  .react-flow__node-card:has(.qf-group, .qf-frame, .qf-lane) {
+    z-index: -1 !important;
+  }
+  .react-flow__handle {
+    width: 10px;
+    height: 10px;
+    background: var(--qf-card);
+    border: 2px solid var(--tone);
+    opacity: 0.35;
+  }
+  .react-flow__node:hover .react-flow__handle,
+  .is-selected .react-flow__handle {
+    opacity: 1;
+  }
+  .react-flow__minimap {
+    width: 144px;
+    height: 94px;
+    border: 1px solid var(--qf-line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .react-flow__minimap svg {
+    width: 100%;
+    height: 100%;
+  }
+  .react-flow__controls {
+    box-shadow: 0 2px 6px #10103010;
+    border: 1px solid var(--qf-line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .react-flow__controls-button {
+    height: 30px;
+    width: 30px;
+    min-height: 0;
+    padding: 7px;
+    border-radius: 0;
+  }
+  .react-flow__edge.selected path.react-flow__edge-path {
+    stroke: #7d61ed !important;
+  }
+}
+.qf-card {
+  --tone: #7050d0;
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
+  border: 1.5px solid var(--qf-line);
+  box-shadow:
+    0 3px 6px #12142b09,
+    0 1px 2px #12142b08;
+  background: var(--paper, var(--qf-card));
+  color: var(--qf-fg);
+  border-radius: 12px;
+  padding: 10px 15px;
+  strong {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.28;
+    font-weight: 600;
+  }
+  small {
+    font-size: 11px;
+    color: var(--qf-muted);
+  }
+  textarea {
+    width: 100%;
+    color: inherit;
+    background: inherit;
+    font: inherit;
+    resize: none;
+  }
+  &.is-story {
+    align-items: flex-start;
+    gap: 4px;
+    border-left: 3px solid var(--tone);
+    background: linear-gradient(
+      95deg,
+      color-mix(in srgb, var(--tone) 5%, var(--paper, var(--qf-card))),
+      var(--paper, var(--qf-card))
+    );
+  }
+  &.is-selected,
+  &.is-current {
+    box-shadow: 0 0 0 3px #8f76ff40;
+    border-color: #7852ea;
+  }
+  &.is-visited {
+    border-color: #29b696;
+  }
+  &.is-current {
+    box-shadow: 0 0 0 5px #8f76ff50;
+  }
+}
+.qf-lock {
+  position: absolute;
+  right: 9px;
+  top: 9px;
+}
+.qf-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  font-weight: 700;
+  color: var(--tone);
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+  i {
+    width: 8px;
+    height: 8px;
+    background: #d83c50;
+    border-radius: 100%;
+  }
+}
+.qf-dark .qf-kind {
+  color: color-mix(in srgb, var(--tone), white 42%);
+}
+.qf-entry,
+.qf-ending {
+  --tone: #128368;
+}
+.qf-dialogue {
+  --tone: #326fc4;
+}
+.qf-choice,
+.qf-condition {
+  --tone: #b76020;
+}
+.qf-action,
+.qf-jump {
+  --tone: #af418b;
+}
+.qf-group,
+.qf-lane,
+.qf-frame {
+  background: var(--paper, #9480eb10);
+  border-style: dashed;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.qf-startend,
+.qf-connector {
+  border-radius: 60px;
+}
+.qf-subprocess {
+  border-inline: 6px double var(--qf-line);
+}
+.qf-database {
+  border-radius: 50% / 22%;
+}
+.qf-reference {
+  border-left: 4px solid var(--tone);
+}
+.qf-document {
+  border-radius: 3px 3px 45% 3px;
+}
+.qf-decision,
+.qf-io {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  &:before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--paper, var(--qf-card));
+    border: 1.5px solid var(--qf-line);
+    transform: skewX(-14deg);
+    z-index: -1;
+  }
+}
+.qf-decision {
+  padding: 16px 42px;
+  text-align: center;
+  &:before {
+    transform: none;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    background: var(--paper, #e9e4ff);
+  }
+}
+.qf-dark .qf-decision:before {
+  background: var(--paper, #463a6d);
+}
+.qf-note,
+.qf-comment {
+  background: var(--paper, #fff1bc);
+  color: #553f15;
+  border-radius: 3px;
+}
+.qf-text {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.qf-edge-label {
+  position: absolute;
+  background: var(--qf-card);
+  border: 1px solid var(--qf-line);
+  border-radius: 6px;
+  font-size: 11px;
+  max-width: 165px;
+  padding: 2px 6px;
+  color: var(--qf-muted);
+  &.picked {
+    color: #7852ea;
+  }
+}
+.qf-tools {
+  display: flex;
+  flex-wrap: wrap;
+}
+@media (max-width: 680px) {
+  .qf-canvas .react-flow__minimap {
+    display: none;
+  }
+}
+.qf-canvas {
+  button.qf-point {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+    z-index: 5;
+    width: 18px;
+    height: 18px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: #6745d5;
+    border: 2px solid white;
+    color: white;
+    box-shadow: 0 0 0 1px #5133a9;
+    display: grid;
+    place-items: center;
+  }
+  button.qf-insert {
+    width: 24px;
+    height: 24px;
+    cursor: pointer;
+    font: 18px/1 system-ui;
+  }
+  .qf-badge {
+    position: absolute;
+    bottom: -13px;
+    right: 4px;
+    padding: 3px 7px;
+    background: #1a705c;
+    border-radius: 8px;
+    color: white;
+    font-size: 11px;
+  }
+  .qf-unvisited .qf-badge {
+    background: #626884;
+  }
+  .qf-failed .qf-badge {
+    background: #ad364c;
+  }
+  .is-current .qf-badge::before {
+    content: 'Now · ';
+  }
+  .qf-guide {
+    position: absolute;
+    pointer-events: none;
+    background: #926afa;
+    z-index: 4;
+  }
+  :focus-visible {
+    outline: 3px solid #9777ff;
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse) {
+    button.qf-point {
+      height: 30px;
+      width: 30px;
+    }
+    .react-flow__handle {
+      width: 18px;
+      height: 18px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
