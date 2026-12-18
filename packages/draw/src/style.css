@@ -118,6 +118,10 @@
   white-space: nowrap;
   touch-action: manipulation;
 }
+.qd:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
 .qd button:focus-visible,
 .qd input:focus-visible {
   outline: 3px solid var(--accent);

@@ -261,9 +261,10 @@ export function createEngine(root, options, changed) {
     'aria-readonly':String(!!config.readOnly),'aria-disabled':String(!!config.disabled),tabindex:config.disabled ? '-1' : '0',
     'aria-placeholder': config.placeholder || ''})
   const state = EditorState.create({doc, plugins:installed})
+  const clipboard=ck?compatibleClipboard(options,issue):null
   const view = new EditorView(root.querySelector('.qt-sheet'), {
     state, attributes:attrs, editable,
-    ...(ck?{handleDOMEvents:compatibleClipboard(options,issue)}:{}),
+    ...(clipboard?{handleDOMEvents:clipboard.handlers}:{}),
     handleKeyDown(view,e){
       if(e.key==='Escape'){
         if(api.paint){api.paint=null;root.classList.remove('qt-paint');refresh();return true}
@@ -314,11 +315,12 @@ export function createEngine(root, options, changed) {
       bar.configure()
       refresh()
     },
-    setValue(value,footnotes=records(),paired=false) {
+    setValue(value,footnotes,paired=false) {
       if(paired&&!!footnotes!==!!options.footnotes)throw Error('Remount to change the record contract')
       if(value===getValue()&&(!paired||JSON.stringify(footnotes)===JSON.stringify(records())))return
       if(ck&&options.footnotes&&!paired)throw Error('Use setDocument for HTML with footnote records')
       const next = parse(value,footnotes)
+      clipboard?.reset()
       api.history.length=0
       warning.textContent=''
       root.querySelectorAll('dialog[open]').forEach(d => d.close())

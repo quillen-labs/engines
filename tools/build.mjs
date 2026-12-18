@@ -44,7 +44,9 @@ for (const id of ['draw','text','flow']) {
   }
   if(id==='flow') {
     const base=read(require.resolve('@xyflow/react/dist/style.css'),'utf8')
-    put('themes.css',base+'\n'+compile(src+'/themes.scss',{style:'compressed'}).css)
+    // A Sass BOM in the middle of the file changes the next CSS selector.
+    const themes=compile(src+'/themes.scss',{style:'compressed',charset:false}).css
+    put('themes.css',base+'\n'+themes)
     entries['./style.css']=entries['./themes']
   }
   put('style.d.ts','export {}\n')

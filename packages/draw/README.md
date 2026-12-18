@@ -2,12 +2,12 @@
 
 Add a sketch canvas to a page. Keep the scene as editable JSON or download a PNG.
 
-[Playground and documentation](https://quillenlabs.com/play/quillendraw/) · [API](https://github.com/quillen-labs/engines/blob/draw-v0.4.1-preview.0/docs/draw.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
+[Playground and documentation](https://quillenlabs.com/play/quillendraw/) · [API](https://github.com/quillen-labs/engines/blob/draw-v0.4.1-preview.1/docs/draw.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
 
 ## Install the preview
 
 ```sh
-npm install @quillen-labs/draw@0.4.1-preview.0
+npm install @quillen-labs/draw@0.4.1-preview.1
 ```
 
 Use a modern browser, a secure origin and an ESM bundler with CSS support. Mount on the client after the page contains `<div id="editor" style="height:420px"></div>`. The example uses TypeScript.

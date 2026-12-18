@@ -1,2 +1,2 @@
-QuillenDraw 0.4.1-preview.0
+QuillenDraw 0.4.1-preview.1
 No third-party runtime packages, external icons, fonts or embedded images are required by the native canvas editor. System fonts are used.

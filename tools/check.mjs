@@ -15,6 +15,11 @@ await consumer(async(dir,npm)=>{
     const meta=JSON.parse(read(join(pkg,'package.json')))
     const code=read('examples/'+id+(id==='flow'?'.tsx':'.ts'),'utf8').trim()
     assert(read(join(pkg,'README.md'),'utf8').includes(code))
+    if(id==='flow'){
+      const css=read(join(pkg,meta.exports['./style.css'].default),'utf8')
+      assert(!css.slice(1).includes('\uFEFF'),'Unexpected byte order mark inside Flow CSS')
+      assert(!css.includes('@charset'),'Unexpected charset declaration inside Flow CSS')
+    }
     for(const [key,paths] of Object.entries(meta.exports)){
       const spec=entry.name+key.slice(1)
       const js=join(pkg,paths.default)
@@ -58,6 +63,12 @@ await consumer(async(dir,npm)=>{
         await page.addScriptTag({content:artifact.js})
         if(id==='draw'){
           await page.waitForSelector('canvas')
+          await page.keyboard.press('Tab')
+          assert(await page.evaluate(()=>{
+            const root=document.activeElement
+            return root.matches('.qd:focus-visible') && getComputedStyle(root).outlineStyle!=='none' &&
+              parseFloat(getComputedStyle(root).outlineWidth)>=2
+          }),'Draw must show keyboard focus on entry')
           assert(await page.evaluate(async()=>{
             const e=window.demo.editor
             const item={id:'a',type:'rectangle',points:[[10,10],[80,60]],stroke:'#112233',fill:'none',width:2}
@@ -71,6 +82,10 @@ await consumer(async(dir,npm)=>{
           assert(await page.evaluate(()=>{const e=window.demo.editor,ok=e.getHTML().includes('midnight');e.destroy();return ok}))
         }else{
           await page.locator('.react-flow__node').first().waitFor()
+          assert(await page.locator('.qf-canvas').first().evaluate(el=>{
+            const style=getComputedStyle(el)
+            return style.display==='flex' && style.flexDirection==='column' && el.clientHeight>0
+          }),'Flow must retain the leading canvas rule after bundling')
           assert((await page.locator('.react-flow__node').first().textContent()).includes('Ferry'))
           await page.evaluate(()=>window.demo.root.unmount())
         }

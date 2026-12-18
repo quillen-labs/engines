@@ -66,17 +66,19 @@ export const schema = new Schema({
 })
 
 export function htmlOf(doc) {
-  const box = document.createElement('div')
-  box.append(DOMSerializer.fromSchema(schema).serializeFragment(doc.content))
+  // Serializing an image in a live document can invoke a host URL handler.
+  const inert=document.createElement('template').content.ownerDocument
+  const box = inert.createElement('div')
+  box.append(DOMSerializer.fromSchema(schema).serializeFragment(doc.content,{document:inert}))
   for (const table of box.querySelectorAll('table')) {
     addScope(table)
-    const figure = document.createElement('figure')
+    const figure = inert.createElement('figure')
     figure.className = 'table'
     table.replaceWith(figure)
     figure.append(table)
   }
   if(doc.attrs.background){
-    const wrapper=document.createElement('section')
+    const wrapper=inert.createElement('section')
     wrapper.dataset.qtBackground=JSON.stringify(doc.attrs.background)
     wrapper.append(...box.childNodes)
     box.append(wrapper)
@@ -90,7 +92,7 @@ function normalizeTables(root) {
   for (const table of root.querySelectorAll('table')) {
     addScope(table)
     if (table.parentElement?.tagName !== 'FIGURE') {
-      const wrapper = document.createElement('figure')
+      const wrapper = table.ownerDocument.createElement('figure')
       wrapper.className = 'table'
       table.replaceWith(wrapper)
       wrapper.append(table)
@@ -102,7 +104,7 @@ function normalizeTables(root) {
     for (const row of table.rows) {
       for (const cell of row.cells) {
         if (!cell.querySelector('p,h1,h2,h3,h4,h5,h6,pre,ul,ol,table,figure,blockquote')) {
-          const p = document.createElement('p')
+          const p = cell.ownerDocument.createElement('p')
           p.append(...cell.childNodes)
           cell.append(p)
         }

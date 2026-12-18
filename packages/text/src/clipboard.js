@@ -5,6 +5,11 @@ import {schema} from './document.js'
 import {commit} from './ui.js'
 
 export function compatibleClipboard(options,report){
+  // A marker ID only identifies a record within one document. Never put
+  // record contents on the clipboard or resolve foreign IDs against local notes.
+  const sourceType='application/x-quillentext-document'
+  let source
+  function reset(){source=undefined}
   function copy(view,event){
     const sel=view.state.selection
     if(sel.empty||!event.clipboardData)return false
@@ -15,6 +20,10 @@ export function compatibleClipboard(options,report){
     const html=writeCK(doc)
     event.clipboardData.setData('text/html',html)
     event.clipboardData.setData('text/plain',doc.textBetween(0,doc.content.size,'\n','\n'))
+    if(view.state.doc.attrs.footnotes&&html.includes('data-dv-footnote=')){
+      source??=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+      event.clipboardData.setData(sourceType,source)
+    }
     event.preventDefault()
     if(event.type==='cut'&&view.editable){
       if(sel instanceof CellSelection)deleteCellSelection(view.state,tr=>commit(view,tr))
@@ -23,7 +32,7 @@ export function compatibleClipboard(options,report){
     return true
   }
   let plain=false
-  return {
+  const handlers={
     keydown(_,e){plain=e.shiftKey&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v';return false},
     keyup(){plain=false;return false},
     copy,cut:copy,
@@ -45,7 +54,9 @@ export function compatibleClipboard(options,report){
         if(html){
           const fragment=html.replace(/^\s*<html[^>]*>\s*<body[^>]*>\s*<!--StartFragment-->/i,'')
             .replace(/<!--EndFragment-->\s*<\/body>\s*<\/html>\s*$/i,'')
-          doc=readFragment(fragment,options).doc
+          const local=source&&e.clipboardData.getData(sourceType)===source
+          const footnotes=local?view.state.doc.attrs.footnotes:undefined
+          doc=readFragment(fragment,{...options,footnotes}).doc
         }else{
           const lines=text.replace(/\r\n?/g,'\n').split('\n')
           const p=s=>schema.node('paragraph',null,s?schema.text(s):null)
@@ -75,4 +86,5 @@ export function compatibleClipboard(options,report){
       return true
     },
   }
+  return {handlers,reset}
 }

@@ -2,12 +2,12 @@
 
 Create editable diagrams and run branching scenarios. The editor uses React 19. The runtime can be imported separately.
 
-[Playground and documentation](https://quillenlabs.com/play/quillenflow/) · [API](https://github.com/quillen-labs/engines/blob/flow-v0.4.0-rc.2/docs/flow.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
+[Playground and documentation](https://quillenlabs.com/play/quillenflow/) · [API](https://github.com/quillen-labs/engines/blob/flow-v0.4.0-rc.3/docs/flow.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
 
 ## Install the preview
 
 ```sh
-npm install @quillen-labs/flow@0.4.0-rc.2 react@19 react-dom@19 @xyflow/react@12.10.2 html-to-image@1.11.13 react-icons@5.5.0
+npm install @quillen-labs/flow@0.4.0-rc.3 react@19 react-dom@19 @xyflow/react@12.10.2 html-to-image@1.11.13 react-icons@5.5.0
 ```
 
 Use a modern browser, a secure origin and an ESM bundler with CSS support. Mount on the client after the page contains `<div id="editor" style="height:420px"></div>`. Use TSX with the automatic React runtime. Install @types/react and @types/react-dom for TypeScript.
