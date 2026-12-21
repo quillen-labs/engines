@@ -32,9 +32,15 @@ root.render(<Crossing />)
 export { root }
 ```
 
+## Scenario media
+
+The runtime carries relative file references. For example, a node with `data.cue` set to `bell` can map to `resources.bell` set to `sounds/bell.ogg`. The host supplies the file, resolves the cue against its approved assets and manages playback after each choice or back step. Keep imported paths out of direct network requests.
+
+Browser and device codecs determine which audio and video clips play. Provide a play button when autoplay is blocked and a text fallback when media is missing or unsupported.
+
 ## Compatibility
 
-Import /style.css once. It includes all native canvas styles. The /themes alias supplies the same file. Editor and scenario components ship as JavaScript. Use /serialization to open editable graph v2 files and /runtime to run runtime v1. Runtime exports cannot replace editable projects. The /worker entry is an ES module worker. Media support depends on browser codecs.
+Import /style.css once. It includes all native canvas styles. The /themes alias supplies the same file. Editor and scenario components ship as JavaScript. Use /serialization to open editable graph v2 files and /runtime to run runtime v1. Runtime exports cannot replace editable projects. The /worker entry is an ES module worker.
 
 ## License
 

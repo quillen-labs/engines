@@ -3,6 +3,12 @@ import type { ExportOptions } from './renderer.js'
 export type DrawTheme='light'|'dark'
 export interface InkProfile { width?:number; stroke?:string; ink?:Partial<Ink> }
 export interface EditorOptions {
+  /** The full editor's signature button asks the host to open a pad. */
+  onSignature?: () => void | Promise<void>
+  /** Receives the signature's transparent PNG. Return false or reject to allow retry. */
+  onConfirm?: (png: Blob) => void | boolean | Promise<void | boolean>
+  /** The signature pad's close button asks the host to dismiss it. */
+  onCancel?: () => void | Promise<void>
   /** Explicit override changes only. null resumes the host theme. */
   onThemeOverrideChange?:(value:DrawTheme|null)=>void
   text?: Partial<TextStyle>

@@ -26,9 +26,24 @@ const editor = createEditor(document.getElementById('editor')!, {
 export { editor }
 ```
 
+## Save and share
+
+Keep the entire `getDocument()` snapshot for rich drafts with footnotes. Use `setDocument(snapshot)` to reopen them. Use `exportHTML(snapshot, editor.getConfig())` to share a reading copy. HTML and plain clipboard text alone cannot restore the paired notes.
+
+Rich paste converts supported formatting. Show warnings from `onCompatibilityIssue` for partial or blocked conversion. Undo a partial paste before retrying. For blocked input, retry with **Paste as plain text** if the clipboard includes a text version.
+
+## React 19 fields
+
+Use `@quillen-labs/text/react` for the rich React adapter. For standalone fields, import the separate components and their stylesheet.
+
+```ts
+import { QuillenInput, QuillenTextarea } from '@quillen-labs/text/fields'
+import '@quillen-labs/text/fields.css'
+```
+
 ## Compatibility
 
-Use mode plain with a string value for unformatted content. Import QuillenText from the react entry with React 19. Inspect imported HTML with inspectHTML before replacing stored drafts. Preserve the original on blocked or lossy conversion. For footnotes keep the entire getDocument() snapshot. Sanitize untrusted markup for its destination.
+Use mode plain with a string value for unformatted content. Inspect imported HTML with inspectHTML before replacing stored drafts. Preserve the original on blocked or lossy conversion. Sanitize untrusted markup for its destination.
 
 ## License
 

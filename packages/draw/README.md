@@ -24,6 +24,12 @@ const editor = createEditor(document.getElementById('editor')!, {
 export { editor }
 ```
 
+## Export and sign
+
+`editor.exportScene('json')` returns the editable string. PNG export returns a `Promise<Blob>`. Use `const image = await editor.exportScene('png')` in an async function.
+
+Pass `onSignature` to let a regular editor open your signature pad. Mount the pad with `preset: 'signature'`, `onCancel` and `onConfirm(png)`. Save the transparent PNG blob before closing the pad. Return `false` on a rejected save so the user can retry. The host manages the pad's lifetime. See the [signature example](https://github.com/quillen-labs/engines/blob/draw-v1.0.0/examples/signature.ts).
+
 ## Compatibility
 
 Use the core entry for scene validation, commands and undo history. Use the export entry for PNG rendering. The editable .qdraw format is version 1. Keep original files when opening newer scenes. Test pressure and touch on the target device.

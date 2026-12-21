@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-First stable release. Save editable scenes as .qdraw files. Keep the source if a scene or image fails validation. Use PNG for a rendered copy.
+First stable release. EditorOptions includes the signature pad callbacks onSignature, onConfirm and onCancel. Save editable scenes as .qdraw files. Keep the source if a scene or image fails validation. Use PNG for a rendered copy.
 
 ## 1.0.0-rc.1
 
