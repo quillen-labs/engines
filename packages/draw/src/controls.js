@@ -1,4 +1,4 @@
-import { brushes, checkInk, nibPath, nibPoints } from './ink.js'
+import { brushes, checkInk } from './ink.js'
 import { color } from './core.js'
 
 // Named brushes belong to the editing session or the host, never to the document.
@@ -28,10 +28,6 @@ export function brushControls({ root, api, opts, node, panel, style, button, mes
   for (const [name, settings] of Object.entries(opts.brushes ?? {})) add(name, settings)
   const details = node('details', 'adjust', controls)
   node('summary', 'summary', details, 'Brush settings')
-  const preview = node('canvas', 'sample', details)
-  preview.width = 380
-  preview.height = 76
-  preview.setAttribute('aria-label', 'Brush preview')
   function range(parent, name, min, max, change, suffix = '%') {
     const row = node('label', 'slider', parent, name)
     const value = node('span', 'value', row)
@@ -48,10 +44,9 @@ export function brushControls({ root, api, opts, node, panel, style, button, mes
   }
   const sliderPanel = node('div', 'sliders', details)
   const sliders = {}
-  sliders.width = range(sliderPanel, 'Max width', 1, 64, (width) => api.setBrush({ width }), ' px')
   for (const [key, label] of Object.entries({
     minimum: 'Min width',
-    pressure: 'Pressure',
+    pressure: 'Speed sensitivity',
     smoothing: 'Smoothing',
     stabilization: 'Stabilizer',
     taper: 'Taper',
@@ -103,8 +98,7 @@ export function brushControls({ root, api, opts, node, panel, style, button, mes
     'Save',
   )
   button(quick, 'undo', 'Reset brush', () => {
-    api.setBrush({ ...brushes.Fountain, stroke: '#292844' })
-    picker.value = 'Fountain'
+    api.resetBrush()
   })
   button(
     files,
@@ -164,6 +158,7 @@ export function brushControls({ root, api, opts, node, panel, style, button, mes
     () => api.setEraser({ partial: true }),
     'Ink',
   )
+  partial.dataset.qdAction = 'partial-erase'
   const size = range(erase, 'Eraser size', 2, 128, (size) => api.setEraser({ size }), ' px')
   const touch = node('label', 'touch', style)
   const toggle = node('input', 'check', touch)
@@ -173,36 +168,18 @@ export function brushControls({ root, api, opts, node, panel, style, button, mes
   let previous = ''
   return (s) => {
     toggle.checked = s.stylusOnly
-    touch.hidden = s.tool !== 'pen'
+    touch.hidden = signature || !['pen', 'brush'].includes(s.tool)
     erase.hidden = s.readOnly || s.tool !== 'eraser'
     whole.setAttribute('aria-pressed', String(!s.eraser.partial))
     partial.setAttribute('aria-pressed', String(s.eraser.partial))
     size(s.eraser.size)
-    controls.hidden = signature || s.tool !== 'pen'
+    controls.hidden = signature || !['pen', 'brush'].includes(s.tool)
     if (controls.hidden) return
     const b = s.brush,
       key = JSON.stringify(b)
     if (key === previous) return
     previous = key
     picker.value = [...presets].find(([, v]) => same(v, b))?.[0] ?? ''
-    sliders.width(b.width)
-    for (const k of Object.keys(b.ink)) sliders[k](b.ink[k] * 100)
-    const ctx = preview.getContext('2d')
-    ctx.clearRect(0, 0, 380, 76)
-    ctx.fillStyle = b.stroke
-    ctx.globalAlpha = b.ink.opacity
-    ctx.fill(
-      nibPath(
-        nibPoints({
-          ...b,
-          width: Math.min(38, b.width * 2),
-          points: Array.from({ length: 160 }, (_, i) => [
-            21 + i * 2.1,
-            38 + 14 * Math.sin(i / 15),
-            Math.sin((Math.PI * i) / 160),
-          ]),
-        }),
-      ),
-    )
+    for (const k of Object.keys(brushes.Fountain.ink)) sliders[k](b.ink[k] * 100)
   }
 }

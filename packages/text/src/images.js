@@ -1,3 +1,4 @@
+import {captionDOM,fillCaption} from './captions.js'
 import {NodeSelection} from 'prosemirror-state'
 import {el,button,popupForm,commit} from './ui.js'
 import {readOptions,encoded,color,clean} from './formats.js'
@@ -23,7 +24,7 @@ export function paintBackground(node,bg) {
 export function imageSpec(inline) {
   const tag=inline?'span':'figure'
   return {group:inline?'inline':'block',inline,draggable:true,atom:true,
-    attrs:{legacy:{default:null},src:{},alt:{default:null},caption:{default:''},width:{default:100},align:{default:'center'},print:{default:null},effects:{default:null}},
+    attrs:{imageLink:{default:null},legacy:{default:null},src:{},alt:{default:null},caption:{default:''},captionRuns:{default:null},width:{default:100},align:{default:'center'},print:{default:null},effects:{default:null}},
     parseDOM:[{tag:tag+'.image',getAttrs(figure){
       const img=figure.querySelector(':scope > img')
       const src=img?.getAttribute('src')
@@ -35,10 +36,11 @@ export function imageSpec(inline) {
       return {src,alt:img.getAttribute('alt'),width,align,caption:figure.querySelector('figcaption,.qt-caption')?.textContent||'',
         print:figure.getAttribute('data-dv-print-page')==='v1'?'v1':null,effects}
     }}],
-    toDOM({attrs:a}){
+    toDOM(node){
+      const a=node.attrs
       const out=[tag,{class:'image'+sides[a.align],'data-width':a.width===100?null:a.width,'data-qt':encoded(a.effects),
         'data-dv-print-page':a.print},['img',{src:a.src,alt:a.alt}]]
-      if(a.caption)out.push(inline?['span',{class:'qt-caption'},a.caption]:['figcaption',a.caption])
+      if(a.caption)out.push(inline?['span',{class:'qt-caption'},a.caption]:captionDOM('figcaption',node,a.caption))
       return out
     }}
 }
@@ -50,16 +52,19 @@ function styleImage(img,a) {
     height:fx.height&&!fx.locked?fx.height+'px':'auto',objectFit:'cover',transformOrigin:(fx.x??50)+'% '+(fx.y??50)+'%',
     transform:'scale('+scale+') rotate('+(fx.rotate||0)+'deg)'})
 }
-export function drawImage(a) {
+export function drawImage(a,node) {
   const fx=a.effects||{},inline=fx.position==='inline'
   const wrap=['left','right'].includes(fx.position)?fx.position:'none'
   const dom=el(inline?'span':'figure','image'+sides[a.align])
   dom.contentEditable='false'
+  if(a.imageLink)dom.title='Linked image · '+a.imageLink
+  if(a.print==='v1')dom.classList.add('print-illustration')
   const margin=(fx.margin??12)+'px'
   Object.assign(dom.style,{position:'relative',display:inline?'inline-block':'block',maxWidth:'100%',verticalAlign:'middle',
     width:fx.unit==='original'?'fit-content':a.width+(fx.unit||'%'),float:wrap,
     marginBlock:margin,marginLeft:wrap==='right'?(fx.wrapGap??16)+'px':inline||wrap==='left'||a.align==='left'?'0':'auto',
     marginRight:wrap==='left'?(fx.wrapGap??16)+'px':inline||wrap==='right'||a.align==='right'?'0':'auto',textAlign:'center'})
+  if(inline&&a.legacy&&!a.legacy.style)dom.style.width=a.legacy.dimensions?.width?a.legacy.dimensions.width+'px':'auto'
   const frame=el('span','qt-frame')
   Object.assign(frame.style,{display:'block',overflow:'hidden',borderRadius:(fx.radius||0)+'px',border:(fx.border||0)+'px '+(fx.borderStyle||'solid')+' '+(fx.borderColor||'#444444'),
     boxShadow:fx.shadow==='strong'?'0 8px 18px #0006':fx.shadow==='soft'?'0 3px 12px #0003':'none'})
@@ -71,7 +76,11 @@ export function drawImage(a) {
     styleImage(img,a)
     frame.append(img)
   }
-  if(a.caption)dom.append(el(inline?'span':'figcaption','qt-caption',a.caption))
+  if(a.caption){
+    const label=el(inline?'span':'figcaption','qt-caption',a.caption)
+    if(node?.attrs.captionRuns)fillCaption(label,node,a.caption)
+    dom.append(label)
+  }
   return dom
 }
 function attachAsset(dom,a,adapter){
@@ -125,13 +134,14 @@ function attachAsset(dom,a,adapter){
 }
 function legacyLayout(a){
   const pos=a.effects.position
+  if(pos==='inline')return {classes:a.width===100?'':'image_resized',style:a.width===100?'':'width:'+a.width+'%',dimensions:a.legacy?.dimensions||{}}
   const side=['left','right'].includes(pos)?'align-'+pos:a.align==='center'?'':'block-align-'+a.align
   const width=a.width===100?'':'width:'+a.width+'%'
   return {classes:'image'+(width?' image_resized':'')+(side?' image-style-'+side:''),style:width,dimensions:a.legacy?.dimensions||{}}
 }
 export function imageView(config,adapter,ck) {
   return (node,view,getPos)=>{
-    const dom=drawImage(node.attrs)
+    const dom=drawImage(node.attrs,node)
     const dispose=attachAsset(dom,node.attrs,adapter)
     const handle=button('Resize image',()=>{})
     handle.className='qt-handle'
@@ -201,7 +211,11 @@ export function imageDialog(api,background=false) {
     if(background)return commit(view,state.tr.setDocAttribute('background',{src,scale:v.scale,position:v.position,opacity:v.opacity}))
     const a=attributes(v)
     if(v.print!==undefined)a.print=v.print?'v1':null
-    if(api.ck&&a.effects.position==='inline'&&(a.caption||a.print||a.width!==100))throw Error('Use a block image to keep its caption, print setting or width.')
+    if(api.ck&&a.effects.position==='inline'&&(a.caption||a.print))throw Error('Use a block image to keep its caption or print setting.')
+    if(v.imageLink!==undefined&&config().imageControls.includes('link')&&config().features.link!==false){
+      if(v.imageLink&&!api.linkTarget(v.imageLink))throw Error('Enter a web, mail, telephone or fragment address.')
+      a.imageLink=v.imageLink?api.linkTarget(v.imageLink):null
+    }
     if(chosen&&adapter){
       if(!adapter.store)throw Error('Image storage is unavailable.')
       const token=version
@@ -212,12 +226,12 @@ export function imageDialog(api,background=false) {
     }
     if(api.ck){
       const pos=a.effects.position
-      if(api.options.compatibility.extended&&pos!=='inline'&&(!old||a.align!==old.align||pos!==fx.position||a.width!==old.width))a.legacy=legacyLayout(a)
+      if(api.options.compatibility.extended&&(!old||a.align!==old.align||pos!==fx.position||a.width!==old.width))a.legacy=legacyLayout(a)
       if(chosen&&a.legacy)a.legacy={...a.legacy,dimensions:{}}
       if(!old&&pos==='inline')a.align='center'
     }
     const node=state.schema.nodes[a.effects.position==='inline'?'inlineImage':'image'].create(a)
-    const tr=state.tr.replaceSelectionWith(node)
+    const tr=state.tr.replaceSelectionWith(node,false)
     if(tr.doc.lastChild===node)tr.insert(tr.doc.content.size,state.schema.nodes.paragraph.create())
     tr.doc.descendants((child,pos)=>{if(child===node)tr.setSelection(NodeSelection.create(tr.doc,pos))})
     commit(view,tr)
@@ -250,12 +264,14 @@ export function imageDialog(api,background=false) {
   }else{
     const add=(id,...args)=>controls.includes(id)?f(id,...args):null
     add('alt','Alternative text','text',old?.alt||'')
+    if(api.ck&&controls.includes('link')&&config().features.link!==false&&(api.options.compatibility.extended||fx.position==='inline'||old?.imageLink))f('imageLink','Image link','text',old?.imageLink||'',{placeholder:'https:// or #destination'})
     add('decorative','Decorative image','checkbox',fx.decorative)
-    if(!api.ck||fx.position!=='inline')add('caption','Caption','text',old?.caption||'')
+    if(old?.captionRuns)ui.body.append(el('small','','Use Edit caption on the image toolbar to change formatted text and footnotes.'))
+    else if(!api.ck||fx.position!=='inline')add('caption','Caption','text',old?.caption||'')
     add('print','Full print page','checkbox',old?.print==='v1')
     add('position','Position',{block:'Separate block',inline:'Inline',left:'Wrap left',right:'Wrap right'},fx.position||'block')
     add('align','Alignment',{left:'Left',center:'Center',right:'Right'},old?.align||'center')
-    add('width','Width (%)','number',old?.width||100,{min:1,max:8192,required:true})
+    add('width','Width (%)','number',old?.width||100,{min:1,max:api.ck?100:8192,step:api.ck?'any':1,required:true})
     if(!api.ck&&controls.includes('width'))f('unit','Width unit',{'%':'Percent',px:'Pixels',original:'Original size'},fx.unit||'%')
     add('height','Height (px)','number',fx.height||0,{min:0,max:8192})
     if(controls.includes('height'))f('locked','Lock aspect ratio','checkbox',fx.locked??true)
@@ -283,7 +299,7 @@ export function imageDialog(api,background=false) {
     const v=ui.values()
     if(ui.fields.height)ui.fields.height.disabled=!!v.locked
     if(api.ck&&ui.fields.width){
-      ui.fields.width.disabled=v.position==='inline'
+      ui.fields.width.disabled=false
       ui.fields.width.max=100
       ui.fields.width.step='any'
       return previewImage(v)

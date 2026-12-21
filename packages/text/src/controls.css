@@ -68,7 +68,7 @@
 .qt .qt-form .qt-preview .image {margin-block:0!important}
 .qt .qt-find {margin:5vh 3vw auto auto}
 .qt .qt-find::backdrop {background:#0001}
-.qt .qt-sheet .ProseMirror {font-family:var(--qt-family,"Source Serif 4"),Georgia,serif;line-height:var(--qt-leading,var(--qt-lineHeight,1.65))}
+.qt .qt-sheet .ProseMirror {font-family:var(--qt-family,"Source Serif 4"),serif;line-height:var(--qt-leading,var(--qt-lineHeight,1.65))}
 .qt .qt-sheet {position:relative;isolation:isolate;display:flow-root}
 .qt .qt-background {position:absolute;inset:0;pointer-events:none;z-index:-1}
 .qt .ProseMirror {font-family:var(--qt-family,"Source Serif 4"),Georgia,serif;line-height:var(--qt-leading,var(--qt-lineHeight,1.65));display:flow-root}
@@ -171,3 +171,49 @@
 .qt .ProseMirror [data-qt-break]::after {content:'Page break';font:12px var(--ui);color:var(--muted-qt)}
 .qt .ProseMirror hr {border:0;border-top:1px solid var(--muted-qt);margin:1.4em auto}
 @media(max-width:480px){.qt .qt-form form .qt-toolset{grid-template-columns:minmax(0,1fr)}}
+
+/* Keep copy reachable without consuming a toolbar overflow slot. */
+.qt .qt-copy-row {display:flex;align-items:center;justify-content:flex-end;position:relative;min-width:0}
+.qt .qt-copy-row > :is(.qt-tools,.qt-field) {flex:1;min-width:0}
+.qt .qt-copy-row:has(> .qt-tools:not([hidden])) {border-bottom:1px solid var(--edge)}
+.qt .qt-copy-row > .qt-tools {border-bottom:0}
+.qt .qt-copy-row .qt-main {gap:var(--qt-spacing,2px)}
+.qt .qt-copy-row [data-tool=block] {width:118px}
+.qt .qt-copy-row [data-tool=font] {width:126px}
+.qt .qt-copy-row [data-tool=size] {width:78px}
+.qt .qt-copy-slot {flex:none;padding:3px;margin-inline-end:2px}
+/* Only a toolbar copy button participates in layout. */
+.qt .qt-copy-slot.qt-copy-overlay {position:absolute;inset:0;pointer-events:none;padding:0;margin:0;z-index:2}
+.qt .qt-copy-overlay .qt-copy {
+  position:absolute;pointer-events:auto;inset-block-start:2px;inset-inline-end:var(--qt-copy-end,3px);
+  max-width:calc(100% - 4px);max-height:calc(100% - 4px);outline-offset:-2px;
+  background:var(--qt-copy-paper,var(--paper))
+}
+.qt[data-mode=input] .qt-copy-overlay .qt-copy {top:50%;transform:translateY(-50%)}
+.qt .qt-copy-overlay .qt-copy:enabled:is(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--accent) 12%,var(--qt-copy-paper,var(--paper)))
+}
+.qt .qt-copy {
+  display:grid;place-items:center;width:var(--size);height:var(--size);padding:0;
+  border:1px solid transparent;border-radius:var(--radius);background:transparent;
+  color:var(--muted-qt);cursor:pointer;touch-action:manipulation
+}
+.qt .qt-copy:enabled:is(:hover,:focus-visible) {background:var(--wash);color:var(--accent)}
+.qt .qt-copy:enabled:active {border-color:var(--accent)}
+.qt .qt-copy[aria-busy] {cursor:progress}
+.qt .qt-copy-overlay .qt-copy-status:not(:empty) {max-height:calc(100% - 4px);top:2px;padding:0 4px;overflow:hidden}
+.qt .qt-copy-status:not(:empty) {
+  position:absolute;z-index:15;inset-inline-end:calc(var(--size) + 9px);top:6px;pointer-events:none;
+  font:500 12px/1.35 var(--ui);background:var(--paper);color:var(--fg);border:1px solid var(--edge);
+  padding:5px 8px;border-radius:var(--radius);box-shadow:0 2px 8px #0002;width:max-content;
+  max-width:min(160px,calc(100% - var(--size) - 12px));overflow-wrap:anywhere
+}
+@media print {
+  .qt .qt-copy-slot {display:none}
+}
+
+.qt .qt-caption-actions {display:flex;flex-wrap:wrap;gap:4px}
+.qt .qt-caption-actions button[aria-pressed=true] {color:var(--accent);background:var(--wash)}
+.qt .qt-caption-input .ProseMirror {min-height:6em;max-height:40vh;overflow:auto;padding:12px;border:1px solid var(--edge);border-radius:var(--radius);font:inherit}
+.qt .qt-caption-input .ProseMirror:focus {outline:2px solid var(--accent)}
+.qt .qt-caption-input p {margin:0}

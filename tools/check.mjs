@@ -14,7 +14,14 @@ await consumer(async(dir,npm)=>{
     const id=entry.name.split('/')[1],pkg=join(dir,'node_modules',entry.name)
     const meta=JSON.parse(read(join(pkg,'package.json')))
     const code=read('examples/'+id+(id==='flow'?'.tsx':'.ts'),'utf8').trim()
-    assert(read(join(pkg,'README.md'),'utf8').includes(code))
+    const guide=read(join(pkg,'README.md'),'utf8')
+    assert(guide.includes(code))
+    assert(guide.includes('npm install '+entry.name+'@'+entry.version))
+    assert(guide.includes('https://github.com/quillen-labs/engines/blob/'+entry.tag+'/docs/'+id+'.md'))
+    assert(read(join(pkg,'CHANGELOG.md'),'utf8').includes('## '+entry.version+'\n'))
+    assert.equal(meta.repository.url,'git+https://github.com/quillen-labs/engines.git')
+    assert.equal(meta.repository.directory,'packages/'+id)
+    assert.equal(meta.bugs.url,'https://github.com/quillen-labs/engines/issues')
     if(id==='flow'){
       const css=read(join(pkg,meta.exports['./style.css'].default),'utf8')
       assert(!css.slice(1).includes('\uFEFF'),'Unexpected byte order mark inside Flow CSS')
@@ -81,12 +88,12 @@ await consumer(async(dir,npm)=>{
           await page.locator('.ProseMirror').fill('A midnight crossing')
           assert(await page.evaluate(()=>{const e=window.demo.editor,ok=e.getHTML().includes('midnight');e.destroy();return ok}))
         }else{
-          await page.locator('.react-flow__node').first().waitFor()
+          await page.locator('.qf-canvas__node').first().waitFor()
           assert(await page.locator('.qf-canvas').first().evaluate(el=>{
             const style=getComputedStyle(el)
             return style.display==='flex' && style.flexDirection==='column' && el.clientHeight>0
           }),'Flow must retain the leading canvas rule after bundling')
-          assert((await page.locator('.react-flow__node').first().textContent()).includes('Ferry'))
+          assert((await page.locator('.qf-canvas__node').first().textContent()).includes('Ferry'))
           await page.evaluate(()=>window.demo.root.unmount())
         }
         assert.deepEqual(errors,[])

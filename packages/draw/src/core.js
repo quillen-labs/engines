@@ -1,4 +1,9 @@
+import { validLink } from './links.js'
+import { validateCrop, validateRaster } from './raster.js'
+import { followBindings } from './anchors.js'
+import { textDefaults, validateText, textCorners } from './text.js'
 import {
+  frameChain,
   boxes,
   outline,
   rawBounds,
@@ -10,13 +15,13 @@ import {
   units,
   styleKeys,
 } from './geometry.js'
-import { checkInk } from './ink.js'
+import { checkInk, nibDiameter } from './ink.js'
 /** @typedef {{x:number,y:number,zoom:number}} Viewport
  * @typedef {[number,number,number?]} Point
  * @typedef {{id:string,type:string,points:Point[],stroke:string,fill:string,width:number}} Shape
  * Coordinates are world-space. Pen samples may carry pressure and an optional ink profile.
  */
-export const types = ['pen', 'line', 'arrow', 'curve', 'polyline', 'polygon', ...boxes]
+export const types = ['pen', 'text', 'line', 'arrow', 'curve', 'polyline', 'polygon', ...boxes]
 export const emptyScene = () => ({
   type: 'quillendraw',
   quillenDrawVersion: 1,
@@ -41,7 +46,7 @@ export function validate(e) {
       typeof e.id === 'string' &&
       e.id.length &&
       e.id.length <= 128 &&
-      types.includes(e.type),
+      (types.includes(e.type) || e.type === 'image'),
     'Unsupported element',
   )
   check(
@@ -56,9 +61,56 @@ export function validate(e) {
     Array.isArray(e.points) &&
       e.points.length >= (e.type === 'polygon' ? 3 : 1) &&
       (['pen', 'polygon'].includes(e.type) ||
+        (e.type === 'arrow' && e.points.length >= 2) ||
         (e.type === 'polyline' ? e.points.length >= 2 : e.points.length === 2)),
     'Invalid geometry',
   )
+  if (e.legacyFrame !== undefined)
+    check(
+      e.legacyFrame === true &&
+        e.type === 'frame' &&
+        (e.frameName === null || (typeof e.frameName === 'string' && e.frameName.length <= 1024)) &&
+        !e.label,
+      'Invalid legacy frame',
+    )
+  if (e.frameId !== undefined)
+    check(typeof e.frameId === 'string' && e.frameId.length > 0, 'Invalid frame ID')
+  if (e.link != null) check(validLink(e.link), 'Invalid drawing link')
+  if (e.labelLink != null) check(e.legacyLabelId && validLink(e.labelLink), 'Invalid label link')
+  if (e.noStroke !== undefined)
+    check(
+      e.noStroke === true && ['ellipse', 'diamond', 'rectangle'].includes(e.type),
+      'Invalid transparent outline',
+    )
+  if (e.crop !== undefined) check(e.type === 'image', 'Invalid crop owner')
+  if (e.type === 'image') {
+    validateCrop(e.crop)
+    check(
+      typeof e.fileId === 'string' &&
+        e.fileId.length > 0 &&
+        (e.scale === undefined ||
+          (Array.isArray(e.scale) &&
+            e.scale.length === 2 &&
+            e.scale.every((n) => n === 1 || n === -1))),
+      'Invalid image',
+    )
+  }
+  if (e.bindings !== undefined)
+    check(
+      e.type === 'arrow' &&
+        object(e.bindings) &&
+        Object.entries(e.bindings).every(
+          ([end, id]) => ['start', 'end'].includes(end) && typeof id === 'string' && id.length > 0,
+        ),
+      'Invalid connector bindings',
+    )
+  if (e.strokeVersion !== undefined)
+    check(e.type === 'pen' && e.strokeVersion === 2 && e.ink, 'Unsupported stroke version')
+  if (e.fragment !== undefined)
+    check(
+      e.fragment === true && e.strokeVersion === 2 && e.points.every((p) => p?.length === 3),
+      'Invalid fragment',
+    )
   if (e.type === 'pen' && e.ink !== undefined) checkInk(e.ink)
   for (const p of e.points)
     check(
@@ -69,6 +121,7 @@ export function validate(e) {
       'Invalid point',
     )
   check(!e.angle && !e.isDeleted, 'Unsupported transformation or deletion')
+  validateText(e)
   checkShape(e)
   return e
 }
@@ -86,17 +139,34 @@ export function readScene(input) {
   check(
     object(s.appState) &&
       object(s.files) &&
-      !Object.keys(s.files).length &&
       object(s.extensions) &&
       Array.isArray(s.layers) &&
       !s.layers.length,
     'Unsupported layers or media. Keep the original file.',
   )
+  check(s.elements.length <= 20000, 'Scene limit exceeded')
+  if (s.extensions.legacy) {
+    if (s.appState.viewBackgroundColor !== undefined)
+      check(color(s.appState.viewBackgroundColor), 'Invalid drawing background')
+    if (s.appState.exportBackground !== undefined)
+      check(typeof s.appState.exportBackground === 'boolean', 'Invalid export background')
+  }
+  for (const [id, file] of Object.entries(s.files)) validateRaster(id, file)
   let points = 0
+  const frames = new Map(s.elements.filter((e) => e?.legacyFrame).map((e) => [e.id, e]))
   const ids = new Set(),
     parents = new Map()
   for (const e of s.elements) {
+    if (Array.isArray(e?.points)) points += e.points.length
+    check(points <= 400000, 'Scene limit exceeded')
+    // Only native V1 records with an omitted face get the local default.
+    // Unknown names stay invalid. Work on the parsed copy, never the input.
+    const style = e?.type === 'text' ? e : e?.label
+    if (style?.textVersion === 1 && !Object.hasOwn(style, 'font'))
+      style.font = textDefaults.font
     validate(e)
+    if (e.frameId) frameChain(e, frames)
+    if (e.type === 'image') check(Object.hasOwn(s.files, e.fileId), 'Missing image file')
     check(!ids.has(e.id), 'Duplicate element id')
     ids.add(e.id)
     e.groupIds?.forEach((group, i) => {
@@ -104,23 +174,29 @@ export function readScene(input) {
       check(!parents.has(group) || parents.get(group) === parent, 'Conflicting group ancestry')
       parents.set(group, parent)
     })
-    points += e.points.length
   }
-  check(ids.size <= 20000 && points <= 400000, 'Scene limit exceeded')
   return s
 }
 const cache = new WeakMap()
 export function bounds(e) {
-  if (cache.has(e)) return cache.get(e)
+  if (!e.label && cache.has(e)) return cache.get(e)
   // Common untransformed boxes already store their extrema.
   const direct =
     !e.edge &&
     (e.type === 'ellipse' || e.type === 'rectangle' || (e.type === 'diamond' && !e.radius))
-  const [l, t, r, b] = rawBounds(direct ? e.points : outline(e))
+  let [l, t, r, b] = rawBounds(direct ? e.points : outline(e))
+  if (e.label && globalThis.document) {
+    ;[l, t, r, b] = rawBounds([[l, t], [r, b], ...textCorners(e)])
+  }
   const m =
-    (e.type === 'arrow' ? Math.max(12, e.width * 3) + e.width / 2 : e.width / 2) +
-    (e.finish === 'sketch' ? (e.roughness ?? 1) * 1.5 : 0)
-  const box = [l - m, t - m, r + m, b + m]
+    (e.markers
+      ? Math.max(14, e.width * 3.4) + e.width / 2
+      : e.type === 'arrow'
+        ? Math.max(12, e.width * 3) + e.width / 2
+        : e.ink?.legacyNib
+          ? Math.ceil(nibDiameter(e) / 2)
+          : e.width / 2) + (e.finish === 'sketch' ? (e.roughness ?? 1) * 1.5 : 0)
+  const box = [l - m, t - m - (e.legacyFrame && e.frameName ? 22 : 0), r + m, b + m]
   cache.set(e, box)
   return box
 }
@@ -148,9 +224,11 @@ function buckets(box, visit) {
 export class SpatialIndex {
   constructor(elements) {
     this.elements = elements
+    this.frames = new Map()
     this.cells = new Map()
     this.wide = []
     elements.forEach((e, i) => {
+      if (e.legacyFrame) this.frames.set(e.id, e)
       if (
         !buckets(bounds(e), (k) => {
           if (!this.cells.has(k)) this.cells.set(k, [])
@@ -174,8 +252,16 @@ export class SpatialIndex {
 }
 export function copies(elements, dx = 18, dy = 18) {
   const groups = new Map()
+  const ids = new Map(elements.map((e) => [e.id, uid()]))
   return elements.map((e) => {
-    const copy = { ...move(e, dx, dy), id: uid(), locked: false }
+    const copy = { ...move(e, dx, dy), id: ids.get(e.id), locked: false }
+    if (e.frameId && ids.has(e.frameId)) copy.frameId = ids.get(e.frameId)
+    if (e.bindings)
+      copy.bindings = Object.fromEntries(
+        Object.entries(e.bindings)
+          .filter(([, id]) => ids.has(id))
+          .map(([end, id]) => [end, ids.get(id)]),
+      )
     if (e.finish === 'sketch') copy.seed = e.seed ?? e.id
     if (e.groupIds)
       copy.groupIds = e.groupIds.map((g) => {
@@ -248,10 +334,55 @@ export function command(scene, action) {
     ].includes(action.type)
   )
     return scene
-  let next
+  let next,
+    files = scene.files
   switch (action.type) {
     case 'add':
       next = [...items, ...structuredClone(action.elements)]
+      break
+    case 'link': {
+      const value = action.link
+      check(value === null || validLink(value), 'Enter an HTTP, HTTPS, mail or fragment link')
+      const target = items.find((e) => e.id === action.id)
+      if (!target || target.hidden || target.locked) return scene
+      if (action.label) check(target.legacyLabelId && target.label, 'Missing imported label')
+      next = items.map((e) =>
+        e === target ? { ...e, [action.label ? 'labelLink' : 'link']: value } : e,
+      )
+      break
+    }
+    case 'text':
+      // Clearing text removes just that record, even inside a group.
+      if (
+        action.record === null &&
+        items.some((e) => e.id === action.id && e.type === 'text' && !e.locked && !e.hidden)
+      ) {
+        next = items.filter((e) => e.id !== action.id)
+        break
+      }
+      next = items.map((e) => {
+        if (e.id !== action.id || e.hidden || e.locked) return e
+        if (e.type === 'text') {
+          const { text, font, size, align, opacity, stroke, wrapWidth, points, edge } =
+            action.record
+          return structuredClone({
+            ...e,
+            text,
+            font,
+            size,
+            align,
+            opacity,
+            stroke,
+            wrapWidth,
+            points,
+            edge,
+          })
+        }
+        const copy = { ...e }
+        if (action.record) copy.label = structuredClone(action.record)
+        else delete copy.label
+        return copy
+      })
       break
     case 'vertices':
       next = items.map((e) =>
@@ -260,9 +391,15 @@ export function command(scene, action) {
           : e,
       )
       break
-    case 'paste':
-      next = [...items, ...copies(readScene(action.scene).elements, action.dx, action.dy)]
+    case 'paste': {
+      const pasted = readScene(action.scene)
+      for (const [id, f] of Object.entries(pasted.files))
+        check(!Object.hasOwn(files, id) || files[id].dataURL === f.dataURL, 'Image id conflict')
+      // Keep the source file order and original metadata on same-document paste.
+      files = { ...files, ...pasted.files, ...files }
+      next = [...items, ...copies(pasted.elements, action.dx, action.dy)]
       break
+    }
     case 'align':
     case 'distribute':
       next = arrange(items, chosen, action)
@@ -332,6 +469,7 @@ export function command(scene, action) {
         for (const k of styleKeys)
           if (k in action.style && (e.type !== 'pen' || ['stroke', 'width', 'fill'].includes(k)))
             copy[k] = action.style[k]
+        if (action.style.stroke) delete copy.noStroke
         if (e.type === 'pen' && action.style.ink) copy.ink = { ...action.style.ink }
         return copy
       })
@@ -339,7 +477,9 @@ export function command(scene, action) {
     default:
       throw Error('Unsupported command')
   }
-  const result = { ...scene, elements: next }
+  if (['move', 'transform', 'align', 'distribute', 'text'].includes(action.type))
+    next = followBindings(items, next)
+  const result = { ...scene, files, elements: next }
   const data = JSON.stringify(result)
   if (data === JSON.stringify(scene)) return scene
   for (const e of next) validate(e)

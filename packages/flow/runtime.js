@@ -1,4 +1,5 @@
 import { compileChapters } from './chapters.js';
+import { checkResources } from './media.js';
 export {
   chaptersOf,
   compileChapters,
@@ -38,6 +39,7 @@ function linksFor(g) {
   return links;
 }
 function asGraph(input) {
+  checkResources(input?.resources);
   check(
     input.runtimeVersion === undefined || input.runtimeVersion === 1,
     'Unsupported runtime version',
@@ -371,8 +373,8 @@ export function createRuntime(
     return clone({ saveVersion: 1, id: g.id, revision: g.revision, state, history, paused });
   }
   function restore(value) {
+    safe(value);
     const file = clone(value);
-    safe(file);
     check(
       file.saveVersion === 1 &&
         file.id === g.id &&

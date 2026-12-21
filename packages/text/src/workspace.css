@@ -1,0 +1,79 @@
+/* Toolbox and contextual actions share the host tokens. */
+.qt [hidden],.qt .qt-trim,.qt.qt-focus .qt-toolbox {display:none!important}
+.qt .qt-toolbox {display:grid;grid-template-columns:minmax(0,1fr) auto;position:relative;z-index:11;background:var(--paper);border-radius:inherit}
+.qt .qt-toolbox.qt-sticky {position:sticky;top:0}
+.qt .qt-toolbox.qt-two>:is(.qt-copy-row,.qt-tools:first-child){grid-column:1/-1}
+.qt .qt-toolbox.qt-closed>:not(.qt-quick){display:none}
+.qt .qt-quick {grid-column:2;display:flex;align-items:center;padding:3px 6px;gap:4px;border-bottom:1px solid var(--edge)}
+.qt .qt-quick button {display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px;min-width:var(--size);height:var(--size);border-radius:var(--radius);background:var(--paper);color:var(--fg);border:1px solid var(--edge);cursor:pointer}
+.qt .qt-quick button:enabled:hover,.qt .qt-quick .qt-active {background:var(--wash);color:var(--accent);border-color:var(--accent)}
+.qt .qt-quick svg {width:18px;height:18px}
+.qt .qt-count {font:600 12px var(--ui)}
+.qt .qt-active .qt-count {background:var(--accent);color:var(--paper);border-radius:12px;padding:2px 5px}
+.qt.qt-side:not(.qt-focus) {display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start}
+.qt.qt-side.qt-right:not(.qt-focus){grid-template-columns:minmax(0,1fr) auto}
+.qt.qt-side:not(.qt-focus)>:not(.qt-toolbox){grid-column:2;min-width:0}
+.qt.qt-side.qt-right:not(.qt-focus)>:not(.qt-toolbox){grid-column:1}
+.qt.qt-side .qt-toolbox {grid-column:1;grid-row:1/span 10;align-self:start;display:flex;flex-direction:column;max-height:98dvh;overflow:auto;overscroll-behavior:contain;border-inline-end:1px solid var(--edge);width:calc(var(--size) + 32px);scrollbar-width:thin}
+.qt.qt-right .qt-toolbox {grid-column:2;border-inline-start:1px solid var(--edge);border-inline-end:0}
+.qt.qt-side .qt-toolbox :is(.qt-copy-row,.qt-quick,.qt-main,.qt-tools){flex-direction:column;align-items:center;flex:none;padding:3px}
+.qt.qt-side .qt-copy-slot {order:-1}
+.qt.qt-side .qt-toolbox .qt-divider {display:none}
+.qt.qt-side .qt-toolbox .qt-quick {order:3;position:sticky;bottom:0;background:var(--paper);z-index:12;border-top:1px solid var(--edge)}
+.qt.qt-side.qt-expanded .qt-toolbox {width:210px}
+.qt.qt-expanded .qt-toolbox :is(.qt-main,.qt-quick){flex-flow:row wrap;justify-content:center;width:100%}
+.qt.qt-expanded .qt-toolbox .qt-picker {width:156px}
+.qt .qt-context {position:fixed;z-index:12;border-radius:calc(var(--radius) + 3px);border:1px solid var(--edge);box-shadow:0 6px 24px #0002;background:var(--paper);max-width:98vw}
+.qt .qt-context .qt-overflow {width:max-content;max-height:40dvh;overflow:auto}
+.qt .qt-head strong {margin-right:auto;flex:1}
+.qt .qt-form.qt-max {margin:auto;width:96vw;height:92dvh;max-width:96vw}
+.qt .qt-max form {height:100%;max-height:100%}
+.qt .qt-max form .qt-body {flex:1;align-content:start}
+.qt .qt-max .qt-body textarea {height:45dvh}
+.qt .qt-max .qt-body textarea.qt-source {height:calc(92dvh - 240px);min-height:120px}
+.qt .qt-form .qt-shortcut,.qt .qt-form form .qt-replace {display:flex;gap:6px;align-items:center}
+.qt .qt-shortcut span,.qt .qt-replace button:first-child {flex:1}
+.qt .qt-shortcut kbd {font:600 12px var(--ui);border:1px solid var(--edge);border-bottom-width:2px;border-radius:5px;padding:3px 7px;background:var(--wash)}
+.qt .qt-group-title {font:600 13px var(--ui);color:var(--accent);border-bottom:1px solid var(--edge);padding-bottom:5px}
+.qt .qt-studio {margin-inline-end:auto;display:flex;gap:5px;font:12px var(--ui)}
+.qt .qt-form form .qt-replace button:first-child {background:var(--accent);color:var(--paper);font-weight:600}
+.qt .qt-hit {background:#ffe27b;color:#242314}
+.qt .qt-hit.qt-current {background:#ff9948;color:#281100;outline:2px solid currentColor}
+.qt .qt-find.qt-find-left:not(.qt-max){margin-left:2vw;margin-right:auto}
+.qt .qt-find.qt-find-bottom:not(.qt-max){margin-top:auto;margin-bottom:3vh}
+.qt [data-review-index] {cursor:pointer;touch-action:manipulation}
+.qt [data-review-index]:is(:focus-visible,:hover) {outline:1px solid var(--accent);outline-offset:2px;background:var(--wash)}
+.qt .qt-note-number::after {display:inline-block;width:0;vertical-align:super;font-size:.7em;margin:0;line-height:0}
+.qt .qt-review-row {overflow-wrap:anywhere}
+.qt .qt-glyphs button {font-size:18px}
+.qt .qt-toolset small {color:var(--muted-qt);font-size:11px}
+.qt .ProseMirror [data-qt-break]::after {content:'Page break · next page in print or PDF'}
+@media print {
+ .qt .qt-toolbox,.qt .qt-context,.qt .ProseMirror [data-qt-break]::after {display:none!important}
+ .qt.qt-side:not(.qt-focus) {display:block}
+ .qt .ProseMirror [data-qt-break] {break-after:page;border:none}
+}
+
+.qt .qt-annotation:not(.qt-max)[style] {margin:0;top:clamp(4px,var(--review-top),max(4px,100dvh - var(--review-height) - 4px));left:clamp(4px,var(--review-left),max(4px,100vw - min(440px,96vw) - 4px))}
+.qt .qt-annotation:not(.qt-max)::backdrop {background:#0b14171c}
+.qt .qt-active:enabled:focus-visible {outline:2px solid var(--accent)}
+.qt .qt-toolbox .qt-quick button:disabled {opacity:.5;cursor:not-allowed}
+
+.qt .qt-review-name {display:none;font:600 12px var(--ui)}
+.qt .qt-roomy .qt-review-name {display:inline}
+.qt .qt-quick .qt-review {background:var(--wash);color:var(--accent);padding-inline:7px;gap:6px}
+.qt.qt-side .qt-toolbox .qt-quick .qt-review {padding-inline:2px;gap:2px}
+.qt.qt-side>.qt-stats {align-self:end}
+.qt.qt-side .qt-toolbox .qt-quick {margin-top:auto}
+.qt .qt-context.qt-up .qt-overflow {bottom:100%;top:auto}
+
+.qt .qt-context {padding-inline-end:calc(var(--size) + 17px)}
+.qt .qt-context .qt-dismiss {position:absolute;inset-inline-end:6px;color:var(--muted-qt);border-inline-start:1px solid var(--edge)}
+
+@media print {
+  .qt :is(.qt-asset-actions,.qt-handle,.qt-stats,.qt-layout,.qt-compat-note,.qt-compat-warning,.qt-dismiss,.qt-exit) {display:none!important}
+  .qt,.qt .qt-sheet,.qt .ProseMirror,.qt .tableWrapper {overflow:visible!important;max-height:none!important;height:auto!important}
+  .qt .ProseMirror .print-illustration {break-before:page;break-after:page;break-inside:avoid;float:none!important;margin:auto!important}
+  .qt .ProseMirror .print-illustration img {max-height:85vh;object-fit:contain!important}
+  .qt .ProseMirror tr {break-inside:avoid}
+}

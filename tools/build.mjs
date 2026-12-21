@@ -5,8 +5,6 @@ import { createHash } from 'node:crypto'
 import { transform } from 'esbuild'
 import { compile } from 'sass'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-const require = createRequire(import.meta.url)
 const json = x => JSON.stringify(x,null,2)+'\n'
 const hash = (file,alg='sha256') => createHash(alg).update(read(file)).digest(alg==='sha512'?'base64':'hex')
 mkdirSync('dist',{recursive:true})
@@ -26,6 +24,7 @@ for (const id of ['draw','text','flow']) {
   for(const name of ['LICENSE','THIRD-PARTY-NOTICES.txt','README.md','CHANGELOG.md']) put(name,read(src+'/'+name))
   const entries = {}
   for(const [key,path] of Object.entries(pkg.exports)) {
+    if(key==='./notices') continue // License text is distributed as a file, not a JS module.
     const js = path.replace(/\.jsx$/,'.js').replace(/\.scss$/,'.css')
     const dts = js.endsWith('.css')?'./style.d.ts':js.replace(/\.js$/,'.d.ts')
     entries[key]={types:dts,default:js}
@@ -33,8 +32,8 @@ for (const id of ['draw','text','flow']) {
   for(const f of readdirSync(src,{recursive:true,withFileTypes:true})) {
     if(!f.isFile())continue
     const path = relative(src,join(f.parentPath,f.name)).replaceAll('\\','/')
-    if(!/^(?:src\/[\w.]+\.(?:js|css)|[\w.]+\.d\.ts|src\/[\w.]+\.d\.ts)$/.test(path) &&
-       !(id==='flow' && /^(?:[\w.]+\.(?:js|jsx)|schema\/[\w-]+\.json)$/.test(path)))continue
+    if(!/^(?:src\/[\w.-]+\.(?:js|css)|[\w.-]+\.d\.ts|src\/[\w.-]+\.d\.ts)$/.test(path) &&
+       !(id==='flow' && /^(?:[\w.-]+\.(?:js|jsx)|schema\/[\w-]+\.json)$/.test(path)))continue
     const file=read(src+'/'+path)
     if(path.endsWith('.jsx')){
       const code=file.toString().replace(/^import ['"][^'"]+\.(?:s?css)['"];?$/gm,'')
@@ -43,10 +42,8 @@ for (const id of ['draw','text','flow']) {
     }else put(path,file)
   }
   if(id==='flow') {
-    const base=read(require.resolve('@xyflow/react/dist/style.css'),'utf8')
-    // A Sass BOM in the middle of the file changes the next CSS selector.
     const themes=compile(src+'/themes.scss',{style:'compressed',charset:false}).css
-    put('themes.css',base+'\n'+themes)
+    put('themes.css',themes)
     entries['./style.css']=entries['./themes']
   }
   put('style.d.ts','export {}\n')

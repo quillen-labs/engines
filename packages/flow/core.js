@@ -1,5 +1,7 @@
+import { symbols } from './extensions.js';
+import { parseDocument } from './input.js';
 export const sides = ['left', 'right', 'top', 'bottom'];
-export const containers = ['group', 'frame', 'lane'];
+export const containers = ['group', 'frame', 'lane', 'verticalLane'];
 export const newId = () => crypto.randomUUID();
 export const clone = (value) => structuredClone(value);
 export const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -10,7 +12,8 @@ export const validId = (v) =>
 export function check(ok, msg) {
   if (!ok) throw new TypeError(msg);
 }
-export function safe(value, depth = 0) {
+export function safe(value, depth = 0, budget = { remaining: 2_000_000 }) {
+  check(--budget.remaining >= 0, 'Document contains too many values');
   check(depth < 80, 'Document nested too deeply');
   if (
     value === null ||
@@ -24,9 +27,11 @@ export function safe(value, depth = 0) {
       (record(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))),
     'Invalid JSON value',
   );
-  for (const [k, v] of Object.entries(value)) {
+  if (Array.isArray(value)) check(value.length <= budget.remaining, 'Array is too large');
+  for (const k in value) {
+    if (!Object.hasOwn(value, k)) continue;
     check(!['__proto__', 'prototype', 'constructor'].includes(k), 'Unsafe property');
-    safe(v, depth + 1);
+    safe(value[k], depth + 1, budget);
   }
 }
 export function ports(node) {
@@ -37,8 +42,10 @@ export function ports(node) {
   );
 }
 export function readGraph(input) {
-  const g = typeof input === 'string' ? JSON.parse(input) : clone(input);
-  safe(g);
+  const text = typeof input === 'string';
+  const source = text ? parseDocument(input) : input;
+  safe(source);
+  const g = text ? source : clone(source);
   check(record(g) && Array.isArray(g.nodes), 'Invalid graph');
   check(
     g.quillenFlowVersion === undefined || [1, 2].includes(g.quillenFlowVersion),
@@ -127,7 +134,14 @@ export function node(type, position, label = type) {
     type,
     position,
     data: { label },
-    ...(containers.includes(type) ? { style: { width: 480, height: 280 } } : {}),
+    ...(containers.includes(type)
+      ? {
+          style:
+            type === 'verticalLane' ? { width: 270, height: 550 } : { width: 480, height: 280 },
+        }
+      : Object.hasOwn(symbols, type)
+        ? { style: { width: symbols[type].width, height: symbols[type].height } }
+        : {}),
   };
 }
 export function absolute(n, byId) {
@@ -256,4 +270,92 @@ export function history(initial, limit = 80) {
       return current;
     },
   };
+}
+
+// All insertion paths use the same label policy. Never overwrite an authored label.
+export function branchLabel(graph, source) {
+  if (graph.kind === 'scenario') return 'Continue';
+  if (!graph.nodes.some((n) => n.id === source && n.type === 'decision')) return '';
+  const used = graph.edges.filter((e) => e.source === source);
+  if (used.length >= 2) return '';
+  return ['Yes', 'No'].find((s) => !used.some((e) => e.label === s)) ?? '';
+}
+
+// Keep bends in travel order when editing the middle of a polyline.
+function midpoint(n, nodes) {
+  const pos = absolute(n, nodes);
+  return {
+    x: pos.x + (n.width ?? n.style?.width ?? 192) / 2,
+    y: pos.y + (n.height ?? n.style?.height ?? 86) / 2,
+  };
+}
+function splitPath(graph, edge, pos) {
+  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
+  const steps = [
+    midpoint(nodes.get(edge.source), nodes),
+    ...(edge.data?.points ?? []),
+    midpoint(nodes.get(edge.target), nodes),
+  ];
+  let nearest = Infinity,
+    at = 0;
+  for (let i = 0; i < steps.length - 1; i++) {
+    const a = steps[i],
+      b = steps[i + 1];
+    const x = b.x - a.x,
+      y = b.y - a.y;
+    const t = Math.max(
+      0,
+      Math.min(1, ((pos.x - a.x) * x + (pos.y - a.y) * y) / (x * x + y * y || 1)),
+    );
+    const distance = Math.hypot(pos.x - a.x - x * t, pos.y - a.y - y * t);
+    if (distance < nearest) {
+      nearest = distance;
+      at = i;
+    }
+  }
+  const side = (p, fallback) => {
+    const dx = p.x - pos.x,
+      dy = p.y - pos.y;
+    if (!dx && !dy) return fallback;
+    return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'top' : 'bottom';
+  };
+  return { at, from: side(steps[at], 'left'), to: side(steps[at + 1], 'right') };
+}
+export function insertWaypoint(graph, edge, pos) {
+  const points = [...(edge.data?.points ?? [])];
+  const i = points.length ? splitPath(graph, edge, pos).at : 0;
+  points.splice(i, 0, pos);
+  return points;
+}
+
+// A split is one undoable diagram edit. Story waypoints stay on the original edge.
+export function splitConnection(graph, id, block) {
+  const edge = graph.edges.find((e) => e.id === id);
+  check(graph.kind !== 'scenario' && !graph.scenario && edge, 'Choose a diagram connection');
+  const data = edge.data ?? {};
+  const { at, from, to } = splitPath(graph, edge, midpoint(block));
+  const points = data.points ?? [];
+  const incoming = {
+    ...edge,
+    data: {
+      ...data,
+      points: points.slice(0, at),
+      arrow: block.type !== 'junction' && data.arrow !== false,
+    },
+    target: block.id,
+    targetHandle: from,
+  };
+  const outgoing = {
+    ...edge,
+    id: newId(),
+    source: block.id,
+    sourceHandle: to,
+    label: '',
+    data: { ...data, points: points.slice(at), arrowStart: false },
+  };
+  return readGraph({
+    ...graph,
+    nodes: [...graph.nodes, block],
+    edges: [...graph.edges.map((e) => (e.id === id ? incoming : e)), outgoing],
+  });
 }

@@ -1,5 +1,6 @@
+import {httpsTarget} from './links.js'
 import {protectedMarks} from './records.js'
-import {TextSelection} from 'prosemirror-state'
+import {Decoration,DecorationSet} from 'prosemirror-view'
 import {toggleMark,setBlockType,lift,wrapIn} from 'prosemirror-commands'
 import {blocks,paragraphCSS,alignments} from './formats.js'
 import {button,el,popupForm,commit} from './ui.js'
@@ -61,11 +62,12 @@ export function blockStyle(api,key){
   const {view}=api
   const s=view.state,n=s.schema.nodes
   const attrs={format:s.selection.$from.parent.attrs.format}
+  const keepDestination=attrs=>s.doc.attrs.destinations?node=>({...attrs,destination:node.attrs.destination}):attrs
   let cmd
   if(key==='quote')cmd=selectedBlock(s)==='quote'?lift:wrapIn(n.blockquote)
   else if(key==='pre')cmd=setBlockType(n.pre)
-  else if(/^h[1-6]$/.test(key))cmd=setBlockType(n.heading,{...attrs,level:Number(key[1])})
-  else cmd=setBlockType(n.paragraph,{...attrs,variant:key==='normal'?null:key})
+  else if(/^h[1-6]$/.test(key))cmd=setBlockType(n.heading,keepDestination({...attrs,level:Number(key[1])}))
+  else cmd=setBlockType(n.paragraph,keepDestination({...attrs,variant:key==='normal'?null:key}))
   if(key!=='quote'&&selectedBlock(s)==='quote')lift(s,view.dispatch)
   cmd(view.state,view.dispatch)
   view.focus()
@@ -168,15 +170,19 @@ export function customSize(api) {
 }
 function findDialog(api) {
   const {view,root}=api
-  let index=0
+  let index=0,cached,cacheDoc,highlights,activeHit
   function matches(){
     const term=ui.fields.query.value,all=[]
     if(!term)return all
+    if(cached&&cacheDoc===view.state.doc)return cached
+    const escaped=term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+    const pattern=new RegExp(escaped,ui.fields.sensitive.checked?'g':'gi')
+    cached=all
+    cacheDoc=view.state.doc
     view.state.doc.descendants((node,pos)=>{
       if(!node.isTextblock)return
       const string=node.textBetween(0,node.content.size,'','\ufffc')
-      const escaped=term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
-      for(const match of string.matchAll(new RegExp(escaped,ui.fields.sensitive.checked?'g':'gi'))){
+      for(const match of string.matchAll(pattern)){
         if(!match[0].includes('\ufffc'))all.push({from:pos+1+match.index,to:pos+1+match.index+match[0].length})
       }
     })
@@ -186,15 +192,30 @@ function findDialog(api) {
     const hits=matches()
     index=hits.length?(index+step+hits.length)%hits.length:0
     status.textContent=hits.length?(index+1)+' of '+hits.length:'No matches'
+    api.searchDoc=view.state.doc
+    if(highlights!==hits){
+      highlights=hits
+      activeHit=null
+      api.search=DecorationSet.create(api.searchDoc,hits.map(({from,to})=>Decoration.inline(from,to,{class:'qt-hit'})))
+    }
+    if(activeHit)api.search=api.search.remove([activeHit])
     if(hits.length){
-      const {from,to}=hits[index]
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc,from,to)).scrollIntoView())
+      activeHit=Decoration.inline(hits[index].from,hits[index].to,{class:'qt-current'})
+      api.search=api.search.add(api.searchDoc,[activeHit])
+    }
+    view.dispatch(view.state.tr)
+    const active=view.dom.querySelector('.qt-current')
+    if(active){
+      active.scrollIntoView({block:'center',inline:'nearest'})
+      const rect=active.getBoundingClientRect()
+      ui.dialog.classList.toggle('qt-find-left',rect.left>innerWidth/2)
+      ui.dialog.classList.toggle('qt-find-bottom',rect.top<innerHeight/2)
     }
   }
   function replace(all) {
     const matchesNow=matches()
     if(!matchesNow.length||!view.editable)return
-    const hits=all?matchesNow:[matchesNow[index]||matchesNow[0]],tr=view.state.tr
+    const hits=all?[...matchesNow]:[matchesNow[index]||matchesNow[0]],tr=view.state.tr
     for(const {from,to} of hits.reverse())tr.insertText(ui.fields.replacement.value,from,to)
     commit(view,tr)
     show()
@@ -205,10 +226,21 @@ function findDialog(api) {
   ui.field('query','Find','text',view.state.doc.textBetween(view.state.selection.from,view.state.selection.to).slice(0,150))
   ui.field('replacement','Replace with')
   ui.field('sensitive','Match case','checkbox',false)
-  ui.body.append(status,button('Previous',()=>show(-1)),button('Replace',()=>replace(false)),button('Replace all',()=>replace(true)))
+  const replacements=el('div','qt-replace')
+  replacements.append(button('Replace',()=>replace(false)),button('Replace all',()=>replace(true)))
+  ui.body.append(status,replacements)
+  ui.footer.insertBefore(button('Previous',()=>show(-1)),ui.submit)
+  ui.form.onkeydown=e=>{
+    if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing){e.preventDefault();show(e.shiftKey?-1:1)}
+  }
+  ui.dialog.addEventListener('close',()=>{
+    api.search=api.searchDoc=null
+    if(!view.isDestroyed)view.dispatch(view.state.tr)
+  })
   ui.dialog.classList.add('qt-find')
-  ui.fields.query.oninput=ui.fields.sensitive.onchange=()=>{index=0;show()}
+  ui.fields.query.oninput=ui.fields.sensitive.onchange=()=>{index=0;cached=null;show()}
   ui.show()
+  ui.fields.query.select()
   show()
 }
 function pasteDialog(api) {
@@ -229,13 +261,27 @@ function help(api){
   const ui=popupForm(api.root,'Keyboard shortcuts',()=>{},'Done')
   const {attribution}=api.options
   if(attribution!==false){
-    const link=typeof attribution === 'string' && /^https:\/\//i.test(attribution) && URL.canParse(attribution)
+    const link=httpsTarget(attribution)
     const credit=el(link?'a':'span','qt-credit','Quillen Labs')
     if(link){credit.href=attribution;credit.target='_blank';credit.rel='noopener noreferrer nofollow'}
-    ui.body.append(el('strong','','QuillenText by'),credit)
+    const footer=el('span','qt-studio')
+    footer.append(el('strong','','QuillenText by'),credit)
+    ui.footer.prepend(footer)
   }
-  for(const [keys,action] of [['Ctrl / ⌘ + Shift + P','Writing tools'],['Ctrl / ⌘ + Alt + M','Comment'],['Ctrl / ⌘ + Alt + F','Footnote'],['Ctrl / ⌘ + B, I, U','Bold, italic, underline'],['Ctrl / ⌘ + K','Insert or edit a link'],['Ctrl / ⌘ + Z','Undo'],['Ctrl / ⌘ + Shift + Z','Redo'],['Ctrl / ⌘ + Shift + V','Paste plain text'],['Ctrl / ⌘ + F','Find and replace'],['Tab / Shift + Tab','Next or previous cell, or list indentation'],['Alt + F10','Focus toolbar'],['← / →','Move between tools'],['Escape','Close menu or exit focus view']]){
-    ui.body.append(el('strong','',keys),el('span','',action))
+  const mac=/Mac|iPhone|iPad/.test(navigator.platform)
+  const mod=mac?'⌘':'Ctrl',alt=mac?'⌥':'Alt'
+  const groups={
+    Writing:[['Writing tools',mod,'Shift','P'],['Footnote',mod,alt,'F'],['Comment',mod,alt,'M'],['Find and replace',mod,'F']],
+    Editing:[['Undo',mod,'Z'],['Redo',mod,'Shift','Z'],['Paste plain text',mod,'Shift','V'],['Bold',mod,'B'],['Italic',mod,'I'],['Underline',mod,'U'],['Edit link',mod,'K']],
+    Navigation:[['Next cell or indent list','Tab'],['Previous cell or outdent','Shift','Tab'],['Focus toolbar',alt,'F10'],['Move between tools','←','→'],['Close menu or exit view','Esc']],
+  }
+  for(const [name,commands] of Object.entries(groups)){
+    ui.body.append(el('strong','qt-group-title',name))
+    for(const [action,...keys] of commands){
+      const row=el('div','qt-shortcut')
+      row.append(el('span','',action),...keys.map(k=>el('kbd','',k)))
+      ui.body.append(row)
+    }
   }
   ui.show()
 }

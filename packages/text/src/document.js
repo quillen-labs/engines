@@ -1,30 +1,22 @@
 import {recordMarks} from './records.js'
-import { Schema, DOMParser, DOMSerializer } from 'prosemirror-model'
+import { Fragment, Schema, DOMParser, DOMSerializer } from 'prosemirror-model'
 import { addListNodes } from 'prosemirror-schema-list'
 import OrderedMap from 'orderedmap'
-import { TableMap } from 'prosemirror-tables'
+import {boundedTableMap,maxTableSlots} from './table-layout.js'
 import {imageSpec,readBackground} from './images.js'
 import {mediaSpec} from './av.js'
 import {tables,addScope} from './tables.js'
 import {textBlock,extraMarks} from './formats.js'
 
-export function linkTarget(value) {
-  const raw = value.trim()
-  if(/^(?:#[\w.-]+|tel:\+?[0-9().-]+)$/i.test(raw))return raw
-  if (!/^(https?:\/\/|mailto:)/i.test(raw) || /[\s\u0000-\u001f]/.test(raw)) return null
-  try {
-    const url = new URL(raw)
-    if (url.protocol === 'mailto:' && !url.pathname.includes('@')) return null
-    return raw
-  } catch { return null }
-}
+import {linkTarget} from './links.js'
+export {linkTarget}
 
 const block = (tag, content) => ({
   content, group: 'block', parseDOM: [{ tag }], toDOM: () => [tag, 0],
 })
 const mark = (...tags) => ({ parseDOM: tags.map(tag => ({ tag })), toDOM: () => [tags[0], 0] })
 const nodeSpecs = addListNodes(OrderedMap.from({
-    doc: { content:'block+',attrs:{background:{default:null},footnotes:{default:null}} },
+    doc: { content:'block+',attrs:{background:{default:null},footnotes:{default:null},destinations:{default:null}} },
     paragraph:textBlock('p'),
     heading:textBlock('h',true),
     pre:{...block('pre','text*'),marks:'',code:true,defining:true,parseDOM:[{tag:'pre',preserveWhitespace:'full'}]},
@@ -65,11 +57,29 @@ export const schema = new Schema({
   },
 })
 
+const blocksHTML=new WeakMap()
 export function htmlOf(doc) {
-  // Serializing an image in a live document can invoke a host URL handler.
-  const inert=document.createElement('template').content.ownerDocument
-  const box = inert.createElement('div')
-  box.append(DOMSerializer.fromSchema(schema).serializeFragment(doc.content,{document:inert}))
+  const html=[]
+  // Reuse a single inert container for cache misses in a revision.
+  let box
+  doc.forEach(block=>{
+    if(!blocksHTML.has(block)){
+      box??=document.createElement('template').content.ownerDocument.createElement('div')
+      blocksHTML.set(block,serialize(Fragment.from(block),box))
+    }
+    html.push(blocksHTML.get(block))
+  })
+  const content=html.join('')
+  if(!doc.attrs.background)return content
+  const wrapper=document.createElement('template')
+  const section=wrapper.content.ownerDocument.createElement('section')
+  section.dataset.qtBackground=JSON.stringify(doc.attrs.background)
+  section.innerHTML=content
+  return section.outerHTML
+}
+function serialize(content,box) {
+  const inert=box.ownerDocument
+  box.replaceChildren(DOMSerializer.fromSchema(schema).serializeFragment(content,{document:inert}))
   for (const table of box.querySelectorAll('table')) {
     addScope(table)
     const figure = inert.createElement('figure')
@@ -77,18 +87,13 @@ export function htmlOf(doc) {
     table.replaceWith(figure)
     figure.append(table)
   }
-  if(doc.attrs.background){
-    const wrapper=inert.createElement('section')
-    wrapper.dataset.qtBackground=JSON.stringify(doc.attrs.background)
-    wrapper.append(...box.childNodes)
-    box.append(wrapper)
-  }
   return box.innerHTML
 }
 
-// CKEditor can store a single paragraph directly inside a cell. Normalize
+// Rich HTML can store a single paragraph directly inside a cell. Normalize
 // only this documented case and thead grouping when comparing shapes.
 function normalizeTables(root) {
+  const inert=root.ownerDocument
   for (const table of root.querySelectorAll('table')) {
     addScope(table)
     if (table.parentElement?.tagName !== 'FIGURE') {
@@ -127,10 +132,15 @@ export function readDraft(html) {
   if (!html) return schema.topNodeType.createAndFill()
   const source = document.createElement('template')
   source.innerHTML = html
+  const areas=new Map()
   for (const cell of source.content.querySelectorAll('td,th')) {
     for (const attr of ['rowspan','colspan']) {
       if (cell.hasAttribute(attr) && !/^(?:[1-9]\d?|100)$/.test(cell.getAttribute(attr))) throw new Error('Unsupported draft span')
     }
+    const table=cell.closest('table')
+    const area=(areas.get(table)||0)+cell.colSpan*cell.rowSpan
+    areas.set(table,area)
+    if(area>maxTableSlots)throw Error('Unsupported draft table size')
   }
   for(const header of source.content.querySelectorAll('th[scope]')){
     if(!['row','col'].includes(header.scope))throw Error('Unsupported draft header scope')
@@ -140,8 +150,9 @@ export function readDraft(html) {
   const wrapper=outer?.hasAttribute('data-qt-background')?outer:null
   const parsed=DOMParser.fromSchema(schema).parse(wrapper||source.content,{preserveWhitespace:true})
   const doc=wrapper?schema.topNodeType.create({background:readBackground(wrapper.dataset.qtBackground)},parsed.content):parsed
+  doc.check()
   doc.descendants(node => {
-    if (node.type === schema.nodes.table && TableMap.get(node).problems) throw new Error('Unsupported draft table')
+    if (node.type === schema.nodes.table && boundedTableMap(node).problems) throw new Error('Unsupported draft table')
   })
   const copy = document.createElement('template')
   copy.innerHTML = htmlOf(doc)

@@ -1,4 +1,4 @@
-import { mediaOf } from './media.js';
+import { checkResources, mediaOf } from './media.js';
 export { mediaOf, mediaTypes, mediaLimit } from './media.js';
 import { chaptersOf } from './chapters.js';
 import { testsFor } from './testLibrary.js';
@@ -43,12 +43,7 @@ export function openProject(input) {
     for (const v of Object.values({ ...result.scenario.variables, ...result.scenario.inventory }))
       check(['string', 'number', 'boolean'].includes(typeof v), 'Invalid state value');
   }
-  check(record(result.resources ?? {}), 'Invalid resources');
-  for (const ref of Object.values(result.resources ?? {}))
-    check(
-      typeof ref === 'string' && !/^\s*(javascript|data|file|vbscript):/i.test(ref),
-      'Unsafe media reference',
-    );
+  checkResources(result.resources);
   function ruleList(rows, depth = 0) {
     if (rows === undefined) return;
     check(Array.isArray(rows) && depth < 12, 'Invalid rule list');

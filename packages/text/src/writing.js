@@ -1,22 +1,21 @@
 import {button,commit,el,popupForm} from './ui.js'
 import {icon} from './icons.js'
-import {annotate,navigator,revisions} from './review.js'
-import {legacyLink,readFragment} from './compat.js'
-import {officeFragment} from './conversion.js'
-import {Slice} from 'prosemirror-model'
+import {annotate,navigator} from './review.js'
+import {legacyLink} from './compat.js'
+import {annotatedRanges} from './records.js'
 import {InputRule,ellipsis,emDash} from 'prosemirror-inputrules'
 import {TextSelection} from 'prosemirror-state'
 
 export const writingLabels={
   writingTools:'Writing tools',note:'Footnote',comment:'Comment',suggestion:'Suggest a change',review:'Review and notes',
-  revisions:'Saved versions',outline:'Document outline',bookmark:'Bookmark',characters:'Symbols and emoji',
+  outline:'Document outline',bookmark:'Bookmark',symbols:'Symbols',emoji:'Emoji',
   caseChange:'Change case',language:'Text language',task:'Task checkbox',listSettings:'List properties',
-  rule:'Horizontal line',pageBreak:'Page break',officePaste:'Paste from Office',source:'Edit HTML',embed:'Media reference',
+  rule:'Horizontal line',pageBreak:'Page break',source:'Edit HTML',embed:'Media link card',
 }
 const groups=[
-  ['Navigate and review',['outline','bookmark','note','comment','suggestion','review','revisions']],
-  ['Insert',['characters','task','rule','pageBreak','embed']],
-  ['Edit',['caseChange','language','listSettings','officePaste','source']],
+  ['Navigate and review',['outline','bookmark','note','comment','suggestion','review']],
+  ['Insert',['symbols','emoji','task','rule','pageBreak','embed']],
+  ['Edit',['caseChange','language','listSettings','source']],
 ]
 function palette(api){
   const ui=popupForm(api.root,'Writing tools',()=>{},'Done')
@@ -33,6 +32,7 @@ function palette(api){
         api.run(key)
       })
       b.insertAdjacentHTML('afterbegin',icon(key))
+      if(key==='pageBreak')b.append(el('small','','Start a new printed or PDF page'))
       group.append(b)
     }
     if(group.childElementCount>1)ui.body.append(group)
@@ -49,15 +49,43 @@ function palette(api){
   ui.show()
   field.focus()
 }
-function characters({root,view}){
-  const ui=popupForm(root,'Symbols and emoji',v=>commit(view,view.state.tr.insertText(v.value)),'Insert')
+const symbols={
+  'Punctuation':'— – … “ ” ‘ ’ « » • ‣ ⁂',
+  'Typography':'§ ¶ † ‡ © ® ™ ° ′ ″ ✓ ✗ ★ ♡ ● ◆',
+  'Currency':'€ £ ¥ ₹ $ ₩ ₽ ₴ ₿',
+  'Mathematics':'± × ÷ ≠ ≤ ≥ ∞ √ ∑ π α β Ω ¼ ½ ¾ ∫ ≈ ∆',
+  'Arrows':'→ ← ↔ ↑ ↓ ↗ ↘ ⇒ ⇔',
+}
+const emoji={
+  'Faces':'😀 😄 🙂 😂 🤔 🥳 🥹 😍 😭 😎 🙃 🤗 😴',
+  'People':'🙌 👍 👏 🤝 👩🏽‍💻 👨‍👩‍👧‍👦 ✍️ 👋 🙏',
+  'Nature':'🐈 🐕 🌿 🌸 🌲 🌞 🌙 🌊 🌈',
+  'Objects':'🎉 💡 ❤️ ⭐ 📌 ✅ ⚠️ 📝 📚 🔖 🎨 🎵',
+}
+function glyphs({root,view},catalog){
+  const ui=popupForm(root,catalog===symbols?'Symbols':'Emoji',v=>commit(view,view.state.tr.insertText(v.value)),'Insert')
+  const search=ui.field('search','Search categories or characters','search')
   const field=ui.field('value','Characters','text','',{required:true})
-  const grid=el('div','qt-glyphs')
-  for(const symbol of '— – … “ ” ‘ ’ « » • § ¶ † ‡ © ® ™ ° € £ ¥ ₹ ± × ÷ ≠ ≤ ≥ ∞ √ ∑ π α β Ω ¼ ½ ¾ → ← ↔ ↑ ↓ ✓ ✗ ★ ♡ ● ◆ 😀 😄 🙂 🙌 👍 👏 🎉 💡 ❤️ ⭐ 📌 ✅ ⚠️ 📝'.split(' ')){
-    grid.append(button(symbol,()=>{field.value+=symbol;field.focus()}))
+  const names={'§':'section','¶':'paragraph','—':'em dash','–':'en dash','…':'ellipsis','©':'copyright','®':'registered','™':'trademark','€':'euro','£':'pound','¥':'yen','→':'right','←':'left','∞':'infinity','❤️':'heart','👍':'thumbs up','😀':'smile'}
+  for(const [name,items] of Object.entries(catalog)){
+    const section=el('section'),grid=el('div','qt-glyphs')
+    for(const symbol of items.split(' ')){
+      const b=button(symbol,()=>{field.value+=symbol;field.focus()})
+      b.title=names[symbol]||name
+      b.dataset.search=[name,b.title,symbol].join(' ').toLowerCase()
+      grid.append(b)
+    }
+    section.append(el('strong','',name),grid)
+    ui.body.append(section)
   }
-  ui.body.append(grid)
+  search.oninput=()=>{
+    for(const section of ui.body.querySelectorAll('section')){
+      for(const b of section.querySelectorAll('button'))b.hidden=!b.dataset.search.includes(search.value.trim().toLowerCase())
+      section.hidden=!section.querySelector('button:not([hidden])')
+    }
+  }
   ui.show()
+  search.focus()
 }
 function changeCase({root,view}){
   const s=view.state,{from,to}=s.selection
@@ -109,17 +137,33 @@ function block(api,type,attrs){
   commit(view,tr)
 }
 function embed(api){
-  const ui=popupForm(api.root,'Media reference',v=>{
+  const {view}=api,state=view.state
+  const current=state.selection.node?.type.name==='savedEmbed'?state.selection.node:null
+  const ui=popupForm(api.root,'Media link card',v=>{
     if(!/^https:\/\//.test(v.url)||!legacyLink(v.url))throw Error('Enter an HTTPS address.')
-    block(api,'savedEmbed',{url:v.url})
-  },'Insert')
-  ui.field('url','Media page address','url','',{required:true})
-  ui.body.append(el('small','','This stores a reference. The editor never contacts the provider.'))
+    if(!view.editable||view.state.doc!==state.doc||api.config().features.embed===false)throw Error('Reopen the link card.')
+    if(current)commit(view,state.tr.setNodeAttribute(state.selection.from,'url',v.url))
+    else block(api,'savedEmbed',{url:v.url})
+  },current?'Update link':'Insert')
+  ui.field('url','Media page address','url',current?.attrs.url||'',{required:true})
+  ui.body.append(el('small','','Stores a link without contacting the provider. For playback, insert audio or video instead.'))
   ui.show()
 }
 function source(api){
   const ui=popupForm(api.root,'Edit HTML',v=>{
     const doc=api.parse(v.html)
+    const marks=d=>JSON.stringify(annotatedRanges(d).map(r=>[r.type,r.mark.attrs,d.textBetween(r.from,r.to)]))
+    if(marks(doc)!==marks(api.view.state.doc))throw Error('Use Review and notes to change marked text or records.')
+    const references=doc=>{
+      const refs=[doc.attrs.background?.src,doc.attrs.destinations]
+      doc.descendants(n=>{
+        if(n.attrs.src)refs.push(n.attrs.src,n.attrs.options?.poster)
+        if(n.attrs.captionRuns)refs.push(n.attrs.captionRuns)
+        if(n.attrs.legacy)refs.push(n.attrs.legacy)
+      })
+      return JSON.stringify(refs)
+    }
+    if(references(doc)!==references(api.view.state.doc))throw Error('Use the image and media tools to change assets.')
     api.replace(doc)
   })
   const field=ui.field('html','Editable HTML','textarea',api.value(),{rows:12,spellcheck:false})
@@ -127,44 +171,15 @@ function source(api){
   ui.body.append(el('small','','Only supported document markup can be applied. Changes can be undone.'))
   ui.show()
 }
-function office(api){
-  const {view,root}=api
-  let raw
-  const ui=popupForm(root,'Paste from Office',()=>{
-    if(!raw)throw Error('Paste a formatted selection first.')
-    const html=officeFragment(raw)
-    const {doc}=readFragment(html,{compatibility:{format:'ckeditor5',extended:!api.ck||api.options.compatibility.extended}})
-    const data=doc.toJSON()
-    function clear(node){
-      if(node.type==='list_item')delete node.attrs
-      node.content?.forEach(clear)
-    }
-    clear(data)
-    const normalized=view.state.schema.nodeFromJSON(data)
-    const plain=normalized.content.content.every(n=>n.type.name==='paragraph')
-    const tr=view.state.tr.replaceSelection(new Slice(normalized.content,plain?1:0,plain?1:0))
-    commit(view,tr)
-  },'Insert')
-  const field=ui.field('paste','Paste formatted content','textarea','',{rows:6})
-  ui.body.append(el('small','','Keeps basic emphasis, paragraphs, links, simple lists and tables. Layout and unsupported styles are discarded. Paste images separately.'))
-  field.onpaste=e=>{
-    e.preventDefault()
-    raw=e.clipboardData.getData('text/html')
-    field.value=e.clipboardData.getData('text/plain')
-    if(!raw)ui.error.textContent='The clipboard has no HTML. Use Paste as plain text.'
-    else ui.error.textContent=''
-  }
-  field.oninput=()=>{raw=null}
-  ui.show()
-}
 export function writing(api){
   const tools={writingTools:palette,note:a=>annotate(a,'note'),comment:a=>annotate(a,'comment'),suggestion:a=>annotate(a,'suggestion'),
-    bookmark:a=>annotate(a,'bookmark'),outline:a=>navigator(a,false),review:a=>navigator(a,true),revisions,
-    rule:a=>block(a,'rule'),pageBreak:a=>block(a,'pageBreak'),characters,caseChange:changeCase,language,listSettings,
-    officePaste:office,embed,source,
-    task:({view})=>{
-      const s=view.state,p=s.selection.$from
-      if(!p.parent.isTextblock||p.parent.type.name==='pre')return
+    bookmark:a=>annotate(a,'bookmark'),outline:a=>navigator(a,false),review:a=>navigator(a,true),
+    rule:a=>block(a,'rule'),pageBreak:a=>block(a,'pageBreak'),symbols:a=>glyphs(a,symbols),emoji:a=>glyphs(a,emoji),caseChange:changeCase,language,listSettings,
+    embed,source,
+    task:({view,issue})=>{
+      const s=view.state,p=TextSelection.between(s.selection.$from,s.selection.$to).$from
+      if(!p.parent.isTextblock||!p.parent.type.allowsMarkType(s.schema.marks.bold)||!p.parent.canReplaceWith(0,0,s.schema.nodes.task))
+        return issue('task','Place the cursor in a regular paragraph to add a task.')
       const start=p.start()
       const tr=p.parent.firstChild?.type.name==='task'?s.tr.delete(start,start+1):s.tr.insert(start,s.schema.nodes.task.create())
       commit(view,tr)
@@ -178,6 +193,10 @@ export function taskView(api){
       commit(view,view.state.tr.setNodeAttribute(pos(),'checked',!node.attrs.checked))
     })
     dom.className='qt-task'
+    dom.onmousedown=e=>e.preventDefault()
+    dom.onkeydown=e=>{
+      if(e.key===' '||e.key==='Enter'){e.preventDefault();const start=pos();dom.click();view.nodeDOM(start)?.focus()}
+    }
     dom.contentEditable='false'
     dom.setAttribute('role','checkbox')
     dom.setAttribute('aria-label','Task complete')

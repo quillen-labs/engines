@@ -22,53 +22,70 @@
     --qf-line: #48495d;
     --qf-muted: #babcd1;
   }
-  .react-flow {
+  // A transient save error must not resize the canvas or disturb a live edit.
+  > [role='alert'] {
+    position: absolute;
+    z-index: 20;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 80%;
+    overflow-wrap: anywhere;
+    border-radius: 8px;
+    padding: 8px 12px;
+    border: 1px solid #ca5d73;
+    background: var(--qf-card);
+    box-shadow: 0 4px 16px #19193420;
+    pointer-events: none;
+  }
+  .qf-surface {
     flex: 1;
     background: transparent;
   }
-  .react-flow__node-card {
+  .qf-canvas__node-card {
     width: 192px;
     height: 86px;
   }
-  .react-flow__node-card:has(.qf-group, .qf-frame, .qf-lane) {
+  .qf-canvas__node-card:has(.qf-group, .qf-frame, .qf-lane, .qf-verticalLane) {
     z-index: -1 !important;
   }
-  .react-flow__handle {
+  .qf-canvas__handle {
     width: 10px;
     height: 10px;
     background: var(--qf-card);
     border: 2px solid var(--tone);
     opacity: 0.35;
   }
-  .react-flow__node:hover .react-flow__handle,
-  .is-selected .react-flow__handle {
+  .qf-canvas__node:hover .qf-canvas__handle,
+  .is-selected .qf-canvas__handle {
     opacity: 1;
   }
-  .react-flow__minimap {
+  .qf-canvas__minimap {
     width: 144px;
     height: 94px;
     border: 1px solid var(--qf-line);
     border-radius: 8px;
     overflow: hidden;
   }
-  .react-flow__minimap svg {
+  .qf-canvas__minimap svg {
     width: 100%;
     height: 100%;
   }
-  .react-flow__controls {
+  .qf-canvas__controls {
     box-shadow: 0 2px 6px #10103010;
     border: 1px solid var(--qf-line);
     border-radius: 8px;
     overflow: hidden;
   }
-  .react-flow__controls-button {
+  .qf-canvas__controls-button {
     height: 30px;
     width: 30px;
     min-height: 0;
     padding: 7px;
     border-radius: 0;
   }
-  .react-flow__edge.selected path.react-flow__edge-path {
+  .qf-canvas__edge.selected path.qf-canvas__edge-path {
     stroke: #7d61ed !important;
   }
 }
@@ -176,60 +193,12 @@
 }
 .qf-group,
 .qf-lane,
+.qf-verticalLane,
 .qf-frame {
   background: var(--paper, #9480eb10);
   border-style: dashed;
   align-items: flex-start;
   justify-content: flex-start;
-}
-.qf-startend,
-.qf-connector {
-  border-radius: 60px;
-}
-.qf-subprocess {
-  border-inline: 6px double var(--qf-line);
-}
-.qf-database {
-  border-radius: 50% / 22%;
-}
-.qf-reference {
-  border-left: 4px solid var(--tone);
-}
-.qf-document {
-  border-radius: 3px 3px 45% 3px;
-}
-.qf-decision,
-.qf-io {
-  background: transparent;
-  box-shadow: none;
-  border: none;
-  &:before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--paper, var(--qf-card));
-    border: 1.5px solid var(--qf-line);
-    transform: skewX(-14deg);
-    z-index: -1;
-  }
-}
-.qf-decision {
-  padding: 16px 42px;
-  text-align: center;
-  &:before {
-    transform: none;
-    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-    background: var(--paper, #e9e4ff);
-  }
-}
-.qf-dark .qf-decision:before {
-  background: var(--paper, #463a6d);
-}
-.qf-note,
-.qf-comment {
-  background: var(--paper, #fff1bc);
-  color: #553f15;
-  border-radius: 3px;
 }
 .qf-text {
   border-color: transparent;
@@ -254,7 +223,7 @@
   flex-wrap: wrap;
 }
 @media (max-width: 680px) {
-  .qf-canvas .react-flow__minimap {
+  .qf-canvas .qf-canvas__minimap {
     display: none;
   }
 }
@@ -317,7 +286,7 @@
       height: 30px;
       width: 30px;
     }
-    .react-flow__handle {
+    .qf-canvas__handle {
       width: 18px;
       height: 18px;
     }
@@ -327,5 +296,735 @@
       transition: none !important;
       animation: none !important;
     }
+  }
+}
+
+/* The shape itself is the outline. Keep ports and resize grips outside its clipping area. */
+.qf-canvas {
+  --qf-hot: #7051db;
+  --qf-soft: color-mix(in srgb, var(--qf-hot) 11%, var(--qf-card));
+  color-scheme: light;
+  &.qf-dark {
+    --qf-hot: #b09afa;
+    color-scheme: dark;
+  }
+  .qf-card.qf-symbol {
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    isolation: isolate;
+    text-align: center;
+    padding: 5px var(--inset);
+    gap: 2px;
+    .qf-outline {
+      position: absolute;
+      pointer-events: none;
+      z-index: -1;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      fill: var(--paper, color-mix(in srgb, var(--tone) 8%, var(--qf-card)));
+      stroke: color-mix(in srgb, var(--tone) 77%, var(--qf-line));
+      stroke-width: 1.55;
+      stroke-linejoin: round;
+    }
+    &.is-selected .qf-outline,
+    &.is-current .qf-outline {
+      stroke: var(--qf-hot);
+      stroke-width: 2.6;
+      filter: drop-shadow(0 2px 4px #7250db4a);
+    }
+    &.is-visited:not(.is-current) .qf-outline {
+      stroke: #17a47c;
+    }
+    &.symbol-triangle {
+      padding-top: 16%;
+      justify-content: center;
+    }
+    &.symbol-manualinput,
+    &.symbol-database {
+      padding-top: 8%;
+    }
+    &.symbol-document,
+    &.symbol-documents,
+    &.symbol-callout,
+    &.symbol-offpage {
+      padding-bottom: 10%;
+    }
+    &.symbol-junction {
+      .qf-outline {
+        fill: var(--tone);
+        stroke: var(--qf-card);
+        stroke-width: 2;
+      }
+      strong {
+        font-size: 0;
+      }
+      textarea {
+        position: absolute;
+        min-width: 120px;
+        background: var(--qf-card);
+      }
+    }
+    &.symbol-connector .qf-kind {
+      font-size: 9px;
+    }
+    .qf-kind {
+      max-width: 100%;
+      font-size: 9px;
+      white-space: nowrap;
+      letter-spacing: 0.7px;
+      gap: 3px;
+    }
+    .qf-kind svg {
+      width: 11px;
+      height: 11px;
+    }
+    strong {
+      line-height: 1.17;
+    }
+  }
+  .qf-lane,
+  .qf-verticalLane {
+    border-style: solid;
+    padding: 0;
+    strong {
+      background: var(--qf-soft);
+      padding: 10px 12px;
+      width: 100%;
+      text-align: center;
+      border-radius: 10px 10px 0 0;
+    }
+  }
+  .qf-lane strong {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    height: 100%;
+    width: auto;
+    border-radius: 0 10px 10px 0;
+  }
+  .qf-canvas__handle {
+    box-sizing: border-box;
+    background: var(--qf-card);
+    border-color: var(--tone);
+    opacity: 0.55;
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+    }
+    &:hover,
+    &.connectingto,
+    &.valid {
+      background: var(--tone);
+      box-shadow: 0 0 0 5px var(--qf-soft);
+      opacity: 1;
+    }
+  }
+  .qf-canvas__controls {
+    border-radius: 12px;
+    box-shadow: 0 4px 16px #0f122512;
+    padding: 3px;
+    gap: 2px;
+    background: var(--qf-card);
+    .qf-canvas__controls-button {
+      border: 0;
+      background: transparent;
+      color: var(--qf-fg);
+      fill: currentColor;
+      border-radius: 8px;
+      &:hover {
+        background: var(--qf-soft);
+        color: var(--qf-hot);
+      }
+    }
+  }
+  .qf-canvas__minimap {
+    background: var(--qf-card);
+    border-radius: 12px;
+  }
+  .qf-edge-label {
+    max-height: 4.6em;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .qf-edge-label.picked {
+    color: var(--qf-hot);
+    border-color: var(--qf-hot);
+  }
+  .qf-tools,
+  .qf-pop {
+    box-sizing: border-box;
+    background: var(--qf-card);
+    color: var(--qf-fg);
+    padding: 7px;
+    gap: 4px;
+    border-bottom: 1px solid var(--qf-line);
+    button {
+      font:
+        600 12px/1.4 'Segoe UI',
+        sans-serif;
+      min-height: 34px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      color: inherit;
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      &:hover,
+      &[aria-expanded='true'] {
+        background: var(--qf-soft);
+        color: var(--qf-hot);
+      }
+    }
+  }
+  .qf-pop {
+    position: absolute;
+    z-index: 15;
+    left: 8px;
+    top: 50px;
+    border: 1px solid var(--qf-line);
+    border-radius: 14px;
+    width: min(210px, 98%);
+    max-height: min(278px, 80%);
+    overflow: auto;
+    box-shadow: 0 12px 36px #0c0f2530;
+    scrollbar-width: thin;
+    button {
+      width: 100%;
+      justify-content: flex-start;
+    }
+    .qf-pop-title,
+    small {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--qf-muted);
+      padding: 4px 8px;
+      button {
+        width: auto;
+        min-height: 24px;
+        padding: 4px;
+      }
+    }
+  }
+  .qf-tools {
+    button {
+      text-transform: capitalize;
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    button:focus-visible {
+      outline: 2px solid var(--qf-hot);
+    }
+  }
+  .qf-pop {
+    .qf-inks {
+      display: flex;
+      justify-content: space-between;
+    }
+    .qf-inks button {
+      padding: 6px;
+      justify-content: center;
+    }
+    .qf-inks button:before {
+      content: '';
+      height: 22px;
+      width: 22px;
+      border-radius: 50%;
+      background: var(--ink);
+    }
+    label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    input[type='color'] {
+      border: none;
+      background: none;
+      cursor: pointer;
+    }
+  }
+  .qf-tools small {
+    font-size: 11px;
+    color: var(--qf-muted);
+  }
+  @media (pointer: coarse) {
+    .qf-canvas__handle {
+      width: 14px;
+      height: 14px;
+      --port-radius: 7px;
+      opacity: 0.85;
+    }
+    .qf-canvas__controls .qf-canvas__controls-button {
+      width: 40px;
+      height: 40px;
+    }
+  }
+}
+.qf-glyph:is(.glyph-circle, .glyph-connector, .glyph-junction) {
+  width: 17px;
+  margin-inline: 3.5px;
+}
+.qf-glyph.glyph-junction {
+  fill: var(--tone);
+}
+.qf-glyph {
+  width: 24px;
+  height: 17px;
+  flex-shrink: 0;
+  overflow: visible;
+  stroke: var(--tone);
+  stroke-width: 1.45;
+  stroke-linejoin: round;
+  fill: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+@media (forced-colors: active) {
+  .qf-canvas .qf-card.qf-symbol .qf-outline,
+  .qf-glyph {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .qf-canvas .qf-card.is-selected {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Scoped defaults also work when the scenario fields are embedded outside Studio. */
+.qf-field {
+  --field-border: var(--line, var(--qf-line, #d6d9e6));
+  --field-focus: var(--purple, var(--qf-hot, #785ae0));
+  display: block;
+  min-width: 0;
+  color: inherit;
+  font:
+    500 13px/1.5 'Segoe UI',
+    sans-serif;
+  input,
+  textarea,
+  select {
+    color: inherit;
+    background-color: var(--bg, var(--qf-card, Canvas));
+    font: inherit;
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--field-border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 5px;
+  }
+  :is(input, textarea, select):focus-visible {
+    outline: 2px solid var(--field-focus);
+    outline-offset: 1px;
+  }
+}
+.qf-field select,
+.qf-canvas select,
+.studio .qf-field select,
+.studio select,
+.studio .chapter-picker select {
+  appearance: none;
+  padding-right: 29px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) center,
+    calc(100% - 10px) center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.qf-field .qf-number {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 5px;
+  border-radius: 9px;
+  padding: 3px;
+  background: var(--bg, var(--qf-card, Canvas));
+  border: 1px solid var(--field-border);
+  &:focus-within {
+    box-shadow: 0 0 0 2px var(--field-focus);
+  }
+  input[type='number']:not([hidden]) {
+    appearance: textfield;
+    outline: none;
+    margin: 0;
+    border: 0;
+    padding: 4px;
+    min-height: 28px;
+    &::-webkit-inner-spin-button {
+      appearance: none;
+    }
+  }
+  button[type='button'] {
+    min-height: 26px;
+    min-width: 26px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    color: var(--field-focus);
+    background: var(--tint, var(--qf-soft, #7772));
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    margin: 0;
+    font: 600 16px/1 system-ui;
+    &:hover {
+      background: var(--field-focus);
+      color: var(--bg, var(--qf-card, white));
+    }
+  }
+}
+:is(.studio, .qf-canvas, .qf-field) input[type='checkbox'] {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  margin: 0 5px 2px 0;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--muted, var(--qf-muted, #81839a));
+  border-radius: 5px;
+  cursor: pointer;
+  &:checked {
+    border-color: #7959e0;
+    background: #7959e0;
+  }
+  &:checked:before {
+    content: '';
+    width: 8px;
+    height: 4px;
+    border: solid white;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+}
+@media (forced-colors: active) {
+  :is(.studio, .qf-field, .qf-canvas) :is(input[type='checkbox'], select) {
+    appearance: auto;
+  }
+}
+
+// Retain the prior six-symbol visual language for hosts using legacy documents.
+.qf-canvas.qf-legacy {
+  .qf-card {
+    font-size: 0.82rem;
+    padding-block: 2px;
+    strong {
+      font-weight: 400;
+    }
+    strong[hidden] {
+      display: none;
+    }
+    textarea {
+      min-height: 0;
+      box-sizing: border-box;
+    }
+  }
+  .qf-card.qf-decision {
+    font-size: 0.72rem;
+    padding-inline: 19%;
+  }
+  .qf-card.qf-note {
+    background: var(--paper, color-mix(in srgb, #d58a26 10%, var(--qf-card)));
+    border: 2px dashed var(--qf-muted);
+    border-radius: 4px;
+    color: var(--qf-muted);
+    padding-inline: 8px;
+    font-size: 0.78rem;
+    font-style: italic;
+  }
+  .qf-card.qf-group {
+    border: 1px dashed var(--tone);
+    border-radius: 6px;
+    padding: 8px;
+    strong {
+      font-weight: 700;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+    }
+  }
+  .qf-card.qf-symbol .qf-outline {
+    stroke: var(--tone);
+    stroke-width: 2;
+    fill: var(--paper, var(--qf-card));
+  }
+  .qf-card.qf-symbol.is-selected .qf-outline {
+    stroke: var(--qf-hot);
+    stroke-width: 2.6;
+  }
+}
+
+.qf-canvas.qf-legacy .qf-card .qf-canvas__handle:not(.connectable) {
+  visibility: hidden;
+}
+
+/* Native canvas. Existing host hooks stay scoped to the product. */
+.qf-canvas {
+  --qf-shadow: #24204619;
+  --qf-glow: #8273dc12;
+  --qf-grid: #cdd1e0;
+  &.qf-dark {
+    --qf-shadow: #09091966;
+    --qf-glow: #957cff10;
+    --qf-grid: #393b50;
+  }
+  .qf-surface {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 42% 0, var(--qf-glow), transparent 75%);
+  }
+  .qf-canvas__pane {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    user-select: none;
+    touch-action: none;
+    cursor: grab;
+    &:active {
+      cursor: grabbing;
+    }
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+    &[data-grid='true'] {
+      background-image: radial-gradient(circle, var(--qf-grid) 0.85px, transparent 1px);
+    }
+    textarea,
+    input {
+      user-select: text;
+      cursor: text;
+    }
+  }
+  .qf-canvas__viewport {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .qf-canvas__node {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    pointer-events: auto;
+    cursor: default;
+    border-radius: 12px;
+    &.draggable {
+      cursor: grab;
+    }
+    &.draggable:active {
+      cursor: grabbing;
+    }
+  }
+  .qf-canvas__handle {
+    position: absolute;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 3;
+    &.connectable {
+      pointer-events: auto;
+      cursor: crosshair;
+      &:focus-visible {
+        opacity: 1;
+        background: var(--tone);
+      }
+    }
+  }
+  .qf-canvas__resize-control {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    &.handle {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      border: 1px solid var(--qf-hot);
+      background: var(--qf-card);
+      z-index: 2;
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -4px;
+      }
+    }
+    &.line {
+      width: 7px;
+      height: calc(100% - 14px);
+      &.top,
+      &.bottom {
+        width: calc(100% - 14px);
+        height: 7px;
+      }
+    }
+  }
+  .qf-wire,
+  .qf-preview {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .qf-preview,
+  .qf-marquee {
+    z-index: 6;
+  }
+  .qf-marquee {
+    position: absolute;
+    border: 1px solid var(--qf-hot);
+    background: var(--qf-glow);
+  }
+  .qf-wire-caption {
+    pointer-events: auto;
+    cursor: pointer;
+    rect {
+      fill: var(--qf-soft);
+    }
+    text {
+      font-size: 11px;
+      fill: var(--qf-fg);
+    }
+  }
+  .qf-canvas__edge-path {
+    stroke: var(--qf-muted);
+    fill: none;
+    stroke-linejoin: round;
+  }
+  .qf-canvas__edge:focus-visible .qf-canvas__edge-path {
+    stroke: var(--qf-hot);
+    stroke-width: 3px;
+  }
+  .qf-canvas__edge-interaction {
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+  .qf-canvas__edgeupdater {
+    pointer-events: auto;
+    cursor: crosshair;
+    fill: var(--qf-hot);
+  }
+  .qf-canvas__edge.animated .qf-canvas__edge-path {
+    stroke-dasharray: 6 4;
+    animation: qf-flow 0.8s linear infinite;
+  }
+  .qf-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+  }
+  .qf-overlay > * {
+    left: 0;
+    top: 0;
+  }
+  .qf-canvas__controls,
+  .qf-canvas__minimap,
+  .qf-scale {
+    position: absolute;
+    bottom: 14px;
+    z-index: 8;
+    box-shadow: 0 4px 14px var(--qf-shadow);
+  }
+  .qf-canvas__minimap {
+    right: 14px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .qf-canvas__controls {
+    left: 14px;
+    display: flex;
+    flex-direction: column;
+  }
+  .qf-canvas__controls-button {
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+  }
+  .qf-scale {
+    left: 68px;
+    padding: 3px 8px;
+    background: var(--qf-card);
+    border-radius: 20px;
+    font: 600 11px/1.5 system-ui;
+    pointer-events: none;
+  }
+  .qf-assist {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .qf-card.is-story {
+    box-shadow:
+      0 5px 14px var(--qf-shadow),
+      inset 0 1px #ffffff18;
+    background: linear-gradient(
+      125deg,
+      color-mix(in srgb, var(--tone) 10%, var(--paper, var(--qf-card))),
+      var(--paper, var(--qf-card)) 78%
+    );
+    &.is-selected,
+    &.is-current {
+      box-shadow:
+        0 0 0 3px var(--qf-soft),
+        0 6px 16px var(--qf-shadow);
+    }
+  }
+  .qf-kind,
+  .qf-edge-label {
+    border-radius: 999px;
+    padding: 3px 8px;
+    line-height: 1.3;
+    font-weight: 650;
+  }
+  .qf-kind {
+    color: color-mix(in srgb, var(--tone) 65%, var(--qf-fg));
+    background: color-mix(in srgb, var(--tone) 14%, var(--qf-card));
+  }
+  &.qf-dark .qf-kind {
+    color: color-mix(in srgb, var(--tone) 42%, white);
+  }
+  .qf-edge-label {
+    color: var(--qf-fg);
+    background: var(--qf-soft);
+    box-shadow: 0 2px 6px var(--qf-shadow);
+  }
+  &:not(.qf-legacy) .qf-symbol:not(.is-selected, .is-current) .qf-outline {
+    filter: drop-shadow(0 3px 3px var(--qf-shadow));
+  }
+}
+@keyframes qf-flow {
+  to {
+    stroke-dashoffset: -10;
   }
 }

@@ -2,12 +2,12 @@
 
 Build a rich document editor or a plain text field with controls chosen by the host.
 
-[Playground and documentation](https://quillenlabs.com/play/quillentext/) · [API](https://github.com/quillen-labs/engines/blob/text-v0.5.0-alpha.3/docs/text.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
+[Playground](https://quillenlabs.com/play/quillentext/) · [API](https://github.com/quillen-labs/engines/blob/text-v1.0.0/docs/text.md) · [Report a bug](https://github.com/quillen-labs/engines/issues)
 
-## Install the preview
+## Install
 
 ```sh
-npm install @quillen-labs/text@0.5.0-alpha.3
+npm install @quillen-labs/text@1.0.0
 ```
 
 Use a modern browser, a secure origin and an ESM bundler with CSS support. Mount on the client after the page contains `<div id="editor" style="height:420px"></div>`. The example uses TypeScript.

@@ -108,6 +108,7 @@ export function picker(label,choices,value,change,options={}) {
     list.append(item)
   }
   box.set=v=>{
+    if(current===String(v))return
     current=String(v)
     trigger.textContent=choices[v]||(label==='Font size'&&/^s[0-9]/.test(v)?v.slice(1)+' px':String(v||label))
     trigger.insertAdjacentHTML('beforeend',icon('down'))
@@ -134,7 +135,13 @@ export function popupForm(root,title,apply,done='Apply') {
   const dialog=el('dialog','qt-dialog qt-form')
   dialog.setAttribute('aria-label',title)
   const form=el('form'), head=el('div','qt-head'), body=el('div','qt-body'), footer=el('div','qt-actions')
-  head.append(el('strong','',title),button('Close',()=>dialog.close(),'close'))
+  const expand=button('Maximize',()=>{
+    const large=dialog.classList.toggle('qt-max')
+    expand.title=large?'Restore size':'Maximize'
+    expand.setAttribute('aria-label',expand.title)
+    expand.innerHTML=icon(large?'restore':'maximize')
+  },'maximize')
+  head.append(el('strong','',title),expand,button('Close',()=>dialog.close(),'close'))
   const error=el('p','qt-error')
   error.setAttribute('role','alert')
   const submit=el('button','qt-primary',done)
@@ -182,12 +189,23 @@ export function popupForm(root,title,apply,done='Apply') {
     body.append(wrap)
     return input
   }
-  dialog.onclose=()=>{dialog.remove();if(root.isConnected&&!root.querySelector('dialog[open]'))root.querySelector('.ProseMirror')?.focus({preventScroll:true})}
+  let restored=false
+  function restoreFocus(){
+    if(restored||!root.isConnected||root.querySelector('dialog[open]'))return
+    restored=true
+    root.querySelector('.ProseMirror')?.focus({preventScroll:true})
+  }
+  dialog.onclose=()=>{dialog.remove();restoreFocus()}
   form.onsubmit=async e=>{
     e.preventDefault()
     submit.disabled=true
     error.textContent=''
-    try {if(await apply(values(),dialog)!==false)dialog.close()}
+    try {
+      if(await apply(values(),dialog)!==false){
+        dialog.close()
+        restoreFocus()
+      }
+    }
     catch(err){error.textContent=err.message||'Unable to apply this change.'}
     finally{submit.disabled=false}
   }
@@ -211,10 +229,19 @@ export function responsiveBar(bar,title) {
   bar.setAttribute('aria-label',title)
   function layout() {
     if (!bar.clientWidth)return
+    // Moving a focused control between parents clears focus in WebKit.
+    // Only return overflow items to the main row for measurement.
+    const focused=bar.contains(document.activeElement)?document.activeElement:null
+    if(extra.childElementCount)main.append(...extra.children)
+    if(bar.closest('.qt-side .qt-toolbox')){
+      more.hidden=true
+      open(false)
+      tab()
+      return
+    }
     const style=getComputedStyle(bar)
     const width=bar.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-3
     more.hidden=false
-    main.append(...items)
     const gap=parseFloat(getComputedStyle(main).columnGap)||3
     const sizes=items.map(x=>x.offsetWidth+gap)
     let sum=sizes.reduce((a,b)=>a+b,0)
@@ -224,9 +251,13 @@ export function responsiveBar(bar,title) {
     more.hidden=limit===items.length
     extra.append(...items.slice(limit))
     if(more.hidden)open(false)
+    if(focused&&document.activeElement!==focused){
+      const target=focused.closest('[hidden]')?more:focused
+      if(!target.hidden)target.focus({preventScroll:true})
+    }
     tab()
   }
-  const enabled=()=>[...bar.querySelectorAll('button:enabled')].filter(x=>!x.closest('[hidden]'))
+  const enabled=()=>[...bar.querySelectorAll('button:enabled')].filter(x=>!x.closest('[hidden],.qt-trim'))
   function tab(){
     const a=enabled()
     for(const b of bar.querySelectorAll('button'))b.tabIndex=-1
@@ -234,16 +265,26 @@ export function responsiveBar(bar,title) {
   }
   bar.onkeydown=e=>{
     if(e.key==='Escape'){open(false);more.focus();return}
-    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+    const vertical=bar.closest('.qt-side .qt-toolbox')
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)&&!(vertical&&['ArrowDown','ArrowUp'].includes(e.key)))return
     const a=enabled(),i=a.indexOf(document.activeElement)
     e.preventDefault()
-    a[e.key==='Home'?0:e.key==='End'?a.length-1:(i+(e.key==='ArrowRight'?1:-1)+a.length)%a.length]?.focus()
+    a[e.key==='Home'?0:e.key==='End'?a.length-1:(i+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+a.length)%a.length]?.focus()
     tab()
   }
   bar.onfocusout=e=>{if(!bar.contains(e.relatedTarget))open(false)}
   bar.addEventListener('click',e=>{if(extra.contains(e.target)&&!e.target.closest('.qt-picker'))open(false)})
   bar.addEventListener('keydown',e=>{if(e.key==='Escape')bar.closest('.qt')?.querySelector('.ProseMirror')?.focus()})
-  const observer=new ResizeObserver(()=>{if(bar.clientWidth!==bar._last){bar._last=bar.clientWidth;layout()}})
+  let frame
+  const observer=new ResizeObserver(()=>{
+    if(bar.clientWidth===bar._last||frame)return
+    frame=requestAnimationFrame(()=>{
+      frame=null
+      if(bar.clientWidth===bar._last)return
+      bar._last=bar.clientWidth
+      layout()
+    })
+  })
   observer.observe(bar)
-  return {set(list){open(false);main.replaceChildren();extra.replaceChildren();items=list;main.append(...list);layout()},layout,tab,destroy:()=>observer.disconnect()}
+  return {set(list){open(false);main.replaceChildren();extra.replaceChildren();items=list;main.append(...list);layout()},layout,tab,destroy(){observer.disconnect();cancelAnimationFrame(frame)}}
 }

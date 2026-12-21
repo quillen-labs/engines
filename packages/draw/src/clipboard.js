@@ -10,7 +10,10 @@ export function clipboard(root, api, listen, selected, notify) {
   function encode() {
     const items = selected()
     if (!items.length) return ''
-    return JSON.stringify({ ...emptyScene(), elements: items })
+    const assets = items.filter((e) => e.type === 'image')
+    const source = assets.length ? api.getScene().files : {}
+    const files = Object.fromEntries(assets.map((e) => [e.fileId, source[e.fileId]]))
+    return JSON.stringify({ ...emptyScene(), files, elements: items })
   }
   function copy(cut = false, data) {
     const text = encode()

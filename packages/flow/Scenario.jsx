@@ -1,18 +1,47 @@
 import { useState } from 'react';
 import { FiPlus, FiX } from 'react-icons/fi';
 import { validId } from './core.js';
+import { relativeMediaFile } from './media.js';
 export function Field({ label, value, change, multi = false, ...rest }) {
   const Tag = multi ? 'textarea' : 'input';
+  const Wrapper = rest.type === 'number' ? 'div' : 'label';
   return (
-    <label>
+    <Wrapper className="qf-field">
       {label}
-      <Tag {...rest} value={value ?? ''} onChange={(e) => change(e.target.value)} />
-    </label>
+      {rest.type === 'number' ? (
+        <span className="qf-number">
+          <Tag
+            {...rest}
+            aria-label={label}
+            value={value ?? ''}
+            onChange={(e) => change(e.target.value)}
+          />
+          {[-1, 1].map((delta) => (
+            <button
+              type="button"
+              key={delta}
+              aria-label={(delta < 0 ? 'Decrease ' : 'Increase ') + label}
+              disabled={rest.disabled}
+              onClick={(e) => {
+                const input = e.currentTarget.parentElement.querySelector('input');
+                if (input.step === 'any') input.value = String(Number(input.value) + delta);
+                else input.stepUp(delta);
+                change(input.value);
+              }}
+            >
+              {delta < 0 ? '−' : '+'}
+            </button>
+          ))}
+        </span>
+      ) : (
+        <Tag {...rest} value={value ?? ''} onChange={(e) => change(e.target.value)} />
+      )}
+    </Wrapper>
   );
 }
 export function Options({ label, value, choices, change }) {
   return (
-    <label>
+    <label className="qf-field">
       {label}
       <select aria-label={label} value={value ?? ''} onChange={(e) => change(e.target.value)}>
         {choices.map((item) => {
@@ -229,7 +258,7 @@ export function ScenarioFields({ graph, item, link, patch, setResource }) {
               label="Relative media file"
               value={graph.resources?.[d.cue]}
               change={(path) => {
-                if (!/^\s*(javascript|data|file|vbscript):/i.test(path)) setResource(d.cue, path);
+                if (relativeMediaFile(path)) setResource(d.cue, path);
               }}
             />
           )}

@@ -1,5 +1,5 @@
 import { uid, bounds } from './core.js'
-import { nibPoints } from './ink.js'
+import { nibPoints, nibDiameter } from './ink.js'
 
 // Intersect the interval of the stroke segment AB with the swept disk CD.
 // In CD coordinates the capsule is a rectangle and two circular caps.
@@ -53,13 +53,19 @@ const geometry = new WeakMap()
 export function cutStroke(e, from, to, radius) {
   if (!geometry.has(e)) geometry.set(e, nibPoints(e))
   const vertices = geometry.get(e)
-  const pad = radius + e.width / 2
+  const diameter = nibDiameter(e)
+  const pad = radius + diameter / 2
   const x0 = Math.min(from[0], to[0]) - pad,
     x1 = Math.max(from[0], to[0]) + pad
   const y0 = Math.min(from[1], to[1]) - pad,
     y1 = Math.max(from[1], to[1]) + pad
+  // Cut on the rendered centerline. Keep the surviving radii so taper is not applied twice.
+  const source =
+    e.strokeVersion === 2
+      ? vertices.map(([x, y, r]) => [x, y, Math.min(1, (2 * r) / diameter)])
+      : e.points
   const pieces = []
-  let current = [e.points[0]],
+  let current = [source[0]],
     changed = false
   if (vertices.length === 1)
     return interval(vertices[0], vertices[0], from, to, radius + vertices[0][2]) ? [] : [e]
@@ -73,20 +79,25 @@ export function cutStroke(e, from, to, radius) {
       Math.max(a[0], b[0]) >= x0 &&
       Math.min(a[1], b[1]) <= y1 &&
       Math.max(a[1], b[1]) >= y0 &&
-      interval(a, b, from, to, pad)
+      interval(a, b, from, to, e.strokeVersion === 2 ? radius + Math.max(a[2], b[2]) : pad)
     if (!cut) {
-      if (!current.length) current.push(e.points[i - 1])
-      current.push(e.points[i])
+      if (!current.length) current.push(source[i - 1])
+      current.push(source[i])
       continue
     }
     changed = true
-    if (cut[0] > 0) current.push(interpolate(e.points[i - 1], e.points[i], cut[0]))
+    if (cut[0] > 0) current.push(interpolate(source[i - 1], source[i], cut[0]))
     if (current.length > 1) pieces.push(current)
-    current = cut[1] < 1 ? [interpolate(e.points[i - 1], e.points[i], cut[1]), e.points[i]] : []
+    current = cut[1] < 1 ? [interpolate(source[i - 1], source[i], cut[1]), source[i]] : []
   }
   if (!changed) return [e]
   if (current.length > 1) pieces.push(current)
-  return pieces.map((points, i) => ({ ...e, id: i ? uid() : e.id, points }))
+  return pieces.map((points, i) => ({
+    ...e,
+    ...(e.strokeVersion === 2 ? { fragment: true } : {}),
+    id: i ? uid() : e.id,
+    points,
+  }))
 }
 
 // Track changes against original IDs so a gesture commits once or can be discarded.

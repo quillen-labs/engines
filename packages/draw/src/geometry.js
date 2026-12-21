@@ -1,3 +1,4 @@
+import { curvedPath, markerNames } from './connectors.js'
 // A box has two opposite corners. After a general transform, edge stores the
 // first side vector. The other side is the remaining part of the diagonal.
 export const boxes = [
@@ -13,7 +14,7 @@ export const boxes = [
   'note',
   'frame',
 ]
-export const closed = (e) => boxes.includes(e.type) || e.type === 'polygon'
+export const closed = (e) => boxes.includes(e.type) || e.type === 'image' || e.type === 'polygon'
 export const styleDefaults = {
   finish: 'precise',
   roughness: 1,
@@ -28,6 +29,25 @@ export const styleDefaults = {
 export const styleKeys = ['stroke', 'fill', 'width', ...Object.keys(styleDefaults)]
 const valid = (n) => Number.isFinite(n) && Math.abs(n) <= 1e7
 export function checkShape(e) {
+  if (
+    e.fixedSegments !== undefined &&
+    (e.type !== 'arrow' ||
+      e.route !== 'elbow' ||
+      !Array.isArray(e.fixedSegments) ||
+      e.fixedSegments.some((i) => !Number.isInteger(i) || i < 2 || i >= e.points.length - 1))
+  )
+    throw Error('Invalid fixed connector segment')
+  if (e.route !== undefined || e.markers !== undefined) {
+    if (
+      !['arrow', 'line', 'polyline'].includes(e.type) ||
+      (e.route !== undefined && !['curve', 'elbow'].includes(e.route)) ||
+      (e.markers !== undefined &&
+        (!e.markers ||
+          typeof e.markers !== 'object' ||
+          !['start', 'end'].every((k) => e.markers[k] === null || markerNames.has(e.markers[k]))))
+    )
+      throw Error('Invalid connector style')
+  }
   const {
     finish = styleDefaults.finish,
     roughness = styleDefaults.roughness,
@@ -76,7 +96,7 @@ export function checkShape(e) {
     throw Error('Invalid curve direction')
   if (
     e.edge !== undefined &&
-    (!boxes.includes(e.type) ||
+    (!(boxes.includes(e.type) || e.type === 'image' || e.type === 'text') ||
       !Array.isArray(e.edge) ||
       e.edge.length !== 2 ||
       !e.edge.every(valid))
@@ -164,6 +184,7 @@ function curveDirection(e) {
   return e.curvature ?? [b[1] - a[1], a[0] - b[0]]
 }
 export function outline(e) {
+  if (e.route && e.points.length > 2) return curvedPath(e.points, e.route === 'elbow')
   if (e.type === 'curve') {
     const [a, b] = e.points,
       m = mix(a, b, 0.5),
@@ -172,7 +193,7 @@ export function outline(e) {
     const c = [m[0] + u * bend, m[1] + v * bend]
     return Array.from({ length: 49 }, (_, i) => mix(mix(a, c, i / 48), mix(c, b, i / 48), i / 48))
   }
-  if (!boxes.includes(e.type)) return e.points
+  if (!boxes.includes(e.type) && e.type !== 'text' && e.type !== 'image') return e.points
   let vertices = unit[e.type] || unit.rectangle
   if (['ellipse', 'star', 'hexagon'].includes(e.type)) {
     const count = e.type === 'ellipse' ? 128 : e.type === 'star' ? 10 : (e.sides ?? 6)
@@ -211,11 +232,25 @@ export function transform(e, { pivot: [x, y], sx = 1, sy = 1, angle = 0 }) {
     return [x + a, y + b, ...rest]
   })
   const result = { ...e, points }
-  if (boxes.includes(e.type)) result.edge = vector(side(e))
+  if (boxes.includes(e.type) || e.type === 'image' || e.type === 'text')
+    result.edge = vector(side(e))
   if (e.type === 'curve') result.curvature = vector(curveDirection(e))
   return result
 }
 export const top = (e) => e.groupIds?.at(-1)
+// Innermost first, including all clipping ancestors. A missing parent
+// must never turn a clipped object into an unrestricted drawing.
+export function frameChain(e, frames) {
+  const chain = []
+  while (e.frameId) {
+    const f = frames?.get(e.frameId)
+    if (!f?.legacyFrame || chain.includes(f) || chain.length >= 32)
+      throw Error('Missing frame, cyclic frame or nesting too deep')
+    chain.push(f)
+    e = f
+  }
+  return chain
+}
 export function expand(items, ids) {
   const wanted = new Set(ids)
   const groups = new Set(
@@ -224,7 +259,16 @@ export function expand(items, ids) {
       .map(top)
       .filter(Boolean),
   )
-  return items.filter((e) => !e.hidden && (wanted.has(e.id) || groups.has(top(e)))).map((e) => e.id)
+  const children = new Map()
+  for (const e of items) {
+    if (groups.has(top(e))) wanted.add(e.id)
+    if (e.frameId) {
+      if (!children.has(e.frameId)) children.set(e.frameId, [])
+      children.get(e.frameId).push(e.id)
+    }
+  }
+  for (const id of wanted) for (const child of children.get(id) ?? []) wanted.add(child)
+  return items.filter((e) => !e.hidden && wanted.has(e.id)).map((e) => e.id)
 }
 export function units(items) {
   const map = new Map()

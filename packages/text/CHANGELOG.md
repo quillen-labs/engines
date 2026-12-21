@@ -1,5 +1,15 @@
 # QuillenText changes
 
+## 1.0.0
+
+First stable release. Choose plain or rich mode, or use the React adapter. Keep the full document snapshot for notes and review metadata.
+
+## 1.0.0-rc.1
+
+The reader prepares copies in an inert document. Imported table dimensions are bounded.
+
+Full and compact editing, standalone fields, review tools and clipboard feedback.
+
 ## 0.5.0-alpha.3 · Preview
 
 Keep footnote references scoped to their document when pasting or replacing content.

@@ -1,3 +1,7 @@
+import { checkTheme, scenePalette } from './theme.js'
+import { decodeImages } from './raster.js'
+import { fontsReady, invalidateText, labelable } from './text.js'
+import { writing } from './writing.js'
 import { boxes, expand, units, styleKeys, styleDefaults, checkShape, center } from './geometry.js'
 import {
   gridStep,
@@ -13,6 +17,7 @@ import {
 import { clipboard } from './clipboard.js'
 import {
   emptyScene,
+  limit,
   history,
   extent,
   world,
@@ -23,7 +28,8 @@ import {
   color,
 } from './core.js'
 import { paint, hit, exportPNG } from './renderer.js'
-import { checkInk, defaultInk, samplePoint } from './ink.js'
+import { captureInk, dynamicInk, signatureInk, signatureWidths, steadyInk } from './curves.js'
+import { checkInk } from './ink.js'
 import { sweep } from './erase.js'
 import { toolbar } from './ui.js'
 
@@ -32,7 +38,9 @@ export function createEditor(container, options = {}) {
   const root = document.createElement('section')
   root.className = 'qd'
   root.tabIndex = 0
-  root.dataset.theme = options.theme || 'light'
+  let hostTheme = checkTheme(options.theme === undefined ? 'light' : options.theme)
+  let themeOverride = options.themeOverride == null ? null : checkTheme(options.themeOverride)
+  root.dataset.theme = themeOverride ?? hostTheme
   root.setAttribute('aria-label', 'Drawing editor')
   const board = document.createElement('div')
   board.className = 'qd-board'
@@ -64,14 +72,31 @@ export function createEditor(container, options = {}) {
   const signature = options.preset === 'signature'
   let stylusOnly = !!options.stylusOnly
   let eraser = { size: 24, partial: false }
-  let ink = { ...defaultInk, ...options.brush?.ink }
-  checkInk(ink)
+  const drawing = (name) => name === 'pen' || name === 'brush'
+  function defaults(name) {
+    return {
+      stroke: signature ? '#000000' : '#292844',
+      width: signature ? signatureWidths.at(-1) : 6,
+      fill: 'none',
+      ink: { ...(signature ? signatureInk : name === 'brush' ? dynamicInk : steadyInk) },
+    }
+  }
+  const profiles = {}
+  for (const name of ['pen', 'brush']) {
+    const base = defaults(name)
+    const custom = options.profiles?.[name] ?? options.brush
+    const v = { ...base, ...custom, ink: { ...base.ink, ...custom?.ink } }
+    checkInk(v.ink)
+    if (!color(v.stroke) || !(v.width > 0 && v.width <= 128 && Number.isFinite(v.width)))
+      throw Error('Invalid ink profile')
+    profiles[name] = { width: v.width, stroke: v.stroke, fill: 'none', ink: v.ink }
+  }
+  let ink = profiles.pen.ink
   let tool = signature && !readOnly ? 'pen' : 'select',
     selection = [],
     drag = null,
-    brush = signature
-      ? { stroke: '#000000', width: 1, fill: 'none' }
-      : { stroke: '#292844', width: 6, fill: 'none' }
+    brush = { stroke: profiles.pen.stroke, width: profiles.pen.width, fill: 'none' }
+  let shapeBrush = brush
   let view = { x: 0, y: 0, zoom: 1 },
     dots = true,
     autoFit = true
@@ -85,16 +110,110 @@ export function createEditor(container, options = {}) {
     const ids = new Set(selection)
     return model.value.elements.filter((e) => ids.has(e.id))
   }
+  let display
+  function updatePaper() {
+    const effective = themeOverride ?? hostTheme
+    root.dataset.theme = effective
+    display = scenePalette(model.value, effective)
+    board.style.backgroundColor = display.paper
+    grid.canvas.style.opacity = '1'
+  }
+  function applyTheme(nextHost, nextOverride) {
+    if (disposed || (nextHost === hostTheme && nextOverride === themeOverride)) return
+    const overrideChanged = nextOverride !== themeOverride
+    const redraw = (nextOverride ?? nextHost) !== (themeOverride ?? hostTheme)
+    hostTheme = nextHost
+    themeOverride = nextOverride
+    if (redraw) updatePaper()
+    refresh(redraw)
+    if (overrideChanged) options.onThemeOverrideChange?.(nextOverride)
+  }
+  updatePaper()
+  const writer = writing({
+    display: () => display,
+    root,
+    board,
+    options,
+    view: () => view,
+    selected,
+    execute,
+    select,
+    setTool,
+    refresh,
+    report,
+    listen,
+    allowed: () => !signature && !readOnly && !disposed,
+  })
+  let fontsLoaded = signature
+  function redrawText() {
+    if (disposed) return
+    invalidateText()
+    if (!writer.active && !model.value.elements.some((e) => e.type === 'text' || e.label)) return
+    index = new SpatialIndex(model.value.elements)
+    writer.update()
+    if (autoFit) fit()
+    else refresh(true)
+  }
+  let ready = Promise.resolve()
+  let images, fileSet, activeFiles, imageReady
+  function prepareImages(prepared) {
+    const { files } = model.value
+    if (
+      fileSet === files &&
+      ((!activeFiles.size && !Object.keys(files).length) ||
+        model.value.elements.every((e) => e.type !== 'image' || activeFiles.has(e.fileId)))
+    )
+      return
+    fileSet = files
+    activeFiles = new Set(
+      model.value.elements.filter((e) => e.type === 'image').map((e) => e.fileId),
+    )
+    const request = activeFiles
+    images = prepared ?? new Map()
+    if (prepared || !Object.keys(files).length) {
+      imageReady = Promise.resolve()
+      return
+    }
+    imageReady = decodeImages(model.value).then((decoded) => {
+      if (!disposed && activeFiles === request) {
+        images = decoded
+        refresh(true)
+      }
+    })
+    imageReady.catch(report)
+  }
+  function draw(ctx, e, frames = index.frames) {
+    if (e.type !== 'image' || images.has(e.fileId)) paint(ctx, e, images, frames, display)
+  }
+  function prepareFonts() {
+    if (signature) return ready
+    fontsLoaded = false
+    const pending = fontsReady()
+      .catch(report)
+      .then(() => {
+        if (ready !== pending) return
+        fontsLoaded = true
+        redrawText()
+      })
+    ready = pending
+    return pending
+  }
+  if (!signature && document.fonts) listen(document.fonts, 'loadingdone', redrawText)
   const state = () => {
     const list = selected()
     return {
       tool,
       selection: [...selection],
+      textStyle: writer.value(),
+      editingText: writer.active,
+      editingLabel: writer.label,
       brush: { ...brush, ...appearance, ink: { ...ink } },
+      profiles: structuredClone(profiles),
       snapping,
       locked: list.some((e) => e.locked),
       grouped: list.some((e) => e.groupIds?.length),
       units: units(list).length,
+      selectionLink: list.length === 1 ? (list[0].link ?? null) : null,
       selectionType: selection.length === 1 ? list[0]?.type : null,
       hidden: model.value.elements.some((e) => e.hidden),
       anyLocked: model.value.elements.some((e) => e.locked),
@@ -107,11 +226,14 @@ export function createEditor(container, options = {}) {
       canRedo: model.canRedo,
       readOnly,
       dots,
-      dirty: model.value !== saved,
-      theme: root.dataset.theme,
+      dirty: model.value !== saved || writer.active,
+      theme: themeOverride ?? hostTheme,
+      hostTheme,
+      themeOverride,
     }
   }
   function refresh(base = false) {
+    if (base) writer.update()
     baseDirty ||= base
     if (!frame && !disposed) frame = requestAnimationFrame(render)
     ui?.update(state())
@@ -134,7 +256,7 @@ export function createEditor(container, options = {}) {
       reset(art)
       if (dots) {
         grid.setTransform(ratio, 0, 0, ratio, 0, 0)
-        grid.fillStyle = root.dataset.theme === 'dark' ? '#46475a' : '#d7d9e3'
+        grid.fillStyle = display.grid
         const gap = gridStep(z) * z
         for (let x = view.x % gap; x < W; x += gap)
           for (let y = view.y % gap; y < H; y += gap) {
@@ -144,17 +266,28 @@ export function createEditor(container, options = {}) {
           }
       }
       const visible = index.query([...world([0, 0], view), ...world([W, H], view)])
-      for (const e of visible) {
+      for (let e of visible) {
+        if (writer.editingId === e.id || !fontsLoaded) {
+          if (e.type === 'text') continue
+          if (e.label) e = { ...e, label: undefined }
+        }
         if (['move', 'transform', 'vertex'].includes(drag?.type) && drag.ids.has(e.id)) continue
         if (drag?.type === 'erase' && drag.fragments.has(e.id)) {
-          for (const piece of drag.fragments.get(e.id)) paint(art, piece)
-        } else paint(art, e)
+          for (const piece of drag.fragments.get(e.id)) draw(art, piece)
+        } else draw(art, e)
       }
       baseDirty = false
     }
     reset(preview)
     reset(overlay)
-    if (drag?.type === 'create') paint(preview, drag.shape)
+    if (drag?.type === 'writing') {
+      overlay.strokeStyle = '#6854df'
+      overlay.lineWidth = 1 / z
+      overlay.setLineDash([4 / z, 3 / z])
+      overlay.strokeRect(...drag.point, drag.end[0] - drag.point[0], writer.value().size * 1.3)
+      overlay.setLineDash([])
+    }
+    if (drag?.type === 'create') draw(preview, drag.shape)
     if (drag?.type === 'erase') {
       overlay.beginPath()
       overlay.arc(...drag.last, drag.radius, 0, Math.PI * 2)
@@ -164,12 +297,14 @@ export function createEditor(container, options = {}) {
     }
     paintGuides(overlay, drag, z, view, W, H)
     let list = selected()
-    if (!list.length) return
+    if (!list.length || writer.active) return
     if (['move', 'transform', 'vertex'].includes(drag?.type)) {
       if (drag.type === 'move') list = list.map((e) => move(e, drag.dx, drag.dy))
       if (drag.type === 'transform' && drag.op) list = transformed(list, drag.op)
       if (drag.type === 'vertex') list = [drag.shape]
-      for (const e of list) paint(preview, e)
+      const frames = new Map(index.frames)
+      for (const e of list) if (e.legacyFrame) frames.set(e.id, e)
+      for (const e of list) draw(preview, e, frames)
     }
     const locked = list.some((e) => e.locked)
     drawSelection(overlay, list, z, locked, readOnly)
@@ -188,6 +323,7 @@ export function createEditor(container, options = {}) {
     }
   }
   function resize() {
+    prepareFonts()
     const w = board.clientWidth,
       h = board.clientHeight
     if (w < 1 || h < 1) return
@@ -234,6 +370,7 @@ export function createEditor(container, options = {}) {
     autoFit = full
   }
   function changed() {
+    prepareImages()
     autoFit = false
     selection = expand(model.value.elements, selection)
     index = new SpatialIndex(model.value.elements)
@@ -244,6 +381,7 @@ export function createEditor(container, options = {}) {
   }
   function execute(action) {
     if (readOnly || disposed) return false
+    if (writer.active) writer.finish()
     const cmd = { ids: selection, ...action }
     if (!model.execute(cmd)) return false
     if (cmd.type === 'duplicate' || cmd.type === 'paste')
@@ -258,6 +396,7 @@ export function createEditor(container, options = {}) {
   function syncBrush() {
     if (selection.length === 1) {
       const current = selected()[0]
+      if (current.type === 'text') return
       appearance = Object.fromEntries(
         Object.keys(styleDefaults).map((k) => [k, current[k] ?? styleDefaults[k]]),
       )
@@ -268,11 +407,17 @@ export function createEditor(container, options = {}) {
   }
   function setTool(name) {
     if (signature && !['pen', 'hand', 'eraser'].includes(name)) return
-    if (!['select', 'hand', 'eraser', 'lasso', ...types].includes(name))
+    if (!['select', 'hand', 'eraser', 'lasso', 'brush', ...types].includes(name))
       throw Error('Unsupported tool')
     if (readOnly && !['select', 'hand'].includes(name)) return
     finish()
+    writer.finish()
     if (name !== tool) {
+      if (drawing(name)) {
+        const { ink: profile, ...base } = profiles[name]
+        ink = profile
+        brush = base
+      } else if (drawing(tool)) brush = shapeBrush
       if (name === 'note' && brush.fill === 'none') brush = { ...brush, fill: '#fff0a8' }
       if (boxes.includes(name))
         appearance = {
@@ -309,6 +454,13 @@ export function createEditor(container, options = {}) {
     appearance = nextStyle
     brush = v
     ink = nextInk
+    if (!selection.length) {
+      if (drawing(tool)) profiles[tool] = { ...brush, ink }
+      else {
+        shapeBrush = brush
+        if (tool === 'select') profiles.pen = { ...brush, ink: profile ? ink : profiles.pen.ink }
+      }
+    }
     if (selection.length) execute({ type: 'style', style: profile ? { ...style, ink } : style })
     refresh()
   }
@@ -376,7 +528,7 @@ export function createEditor(container, options = {}) {
         radius: eraser.size / (2 * view.zoom),
         partial: eraser.partial,
       }
-      sweep(drag, point, index, (shape, p, k) => hit(overlay, shape, p, k))
+      sweep(drag, point, index, (shape, p, k) => hit(overlay, shape, p, k, index.frames))
       refresh(true)
       return
     }
@@ -396,7 +548,7 @@ export function createEditor(container, options = {}) {
       const obj = index
         .query([x - k, y - k, x + k, y + k])
         .reverse()
-        .find((item) => hit(overlay, item, point, k))
+        .find((item) => hit(overlay, item, point, k, index.frames))
       if (vertex >= 0) {
         prepare(selection)
         drag = { ...d, type: 'vertex', ids: new Set(selection), shape: list[0], vertex }
@@ -437,8 +589,10 @@ export function createEditor(container, options = {}) {
           }
         }
       }
+    } else if (!readOnly && tool === 'text') {
+      drag = { ...d, type: 'writing', end: point }
     } else if (!readOnly) {
-      if (tool !== 'pen') {
+      if (!drawing(tool)) {
         prepare()
         d.point = snap(d, point, view.zoom, snapping, e.ctrlKey || e.metaKey)
       }
@@ -449,12 +603,12 @@ export function createEditor(container, options = {}) {
         shape: {
           ...brush,
           id,
-          type: tool,
-          ...(tool === 'pen' ? { ink: { ...ink } } : { ...appearance, seed: id }),
-          points: tool === 'pen' ? [] : creationPoints(tool, d.point, d.point),
+          type: drawing(tool) ? 'pen' : tool,
+          ...(drawing(tool) ? { strokeVersion: 2, ink: { ...ink } } : { ...appearance, seed: id }),
+          points: drawing(tool) ? [] : creationPoints(tool, d.point, d.point),
         },
       }
-      if (tool === 'pen') samplePoint(drag.shape.points, point, e, drag, view.zoom)
+      if (drawing(tool)) captureInk(drag.shape.points, point, e, drag, view.zoom, drag.shape.width)
     }
     refresh(['move', 'transform', 'vertex'].includes(drag?.type))
   }
@@ -490,7 +644,7 @@ export function createEditor(container, options = {}) {
       for (const sample of [...(e.getCoalescedEvents?.() || []), e]) {
         const next = world(pos(sample), view)
         if (next[0] !== drag.last[0] || next[1] !== drag.last[1])
-          sweep(drag, next, index, (shape, p, k) => hit(overlay, shape, p, k))
+          sweep(drag, next, index, (shape, p, k) => hit(overlay, shape, p, k, index.frames))
       }
       baseDirty = true
     } else if (drag.type === 'marquee') {
@@ -528,11 +682,13 @@ export function createEditor(container, options = {}) {
       )
       drag.dx = a - drag.point[0]
       drag.dy = b - drag.point[1]
+    } else if (drag.type === 'writing') {
+      drag.end = q
     } else if (drag.shape.type === 'pen') {
       const rect = surface.getBoundingClientRect()
       for (const sample of [...(e.getCoalescedEvents?.() || []), e]) {
         const xy = world([sample.clientX - rect.left, sample.clientY - rect.top], view)
-        samplePoint(drag.shape.points, xy, sample, drag, view.zoom)
+        captureInk(drag.shape.points, xy, sample, drag, view.zoom, drag.shape.width)
       }
       drag.shape = { ...drag.shape }
     } else {
@@ -557,6 +713,7 @@ export function createEditor(container, options = {}) {
     const d = drag
     if (!d) return
     drag = null
+    d.recovery?.abort()
     if (!keepCapture) contacts.delete(d.id)
     if (!keepCapture && surface.hasPointerCapture(d.id)) surface.releasePointerCapture(d.id)
     refresh(true)
@@ -572,6 +729,26 @@ export function createEditor(container, options = {}) {
       return
     }
     if (cancel || readOnly) return
+    if (d.type === 'writing') {
+      const [x, y] = d.point
+      const width = Math.abs(d.end[0] - x)
+      const wrapped = width * view.zoom >= 8
+      const existing =
+        !wrapped &&
+        index
+          .query([x, y, x, y])
+          .reverse()
+          .find(
+            (item) =>
+              item.type === 'text' && !item.locked && hit(overlay, item, [x, y], 0, index.frames),
+          )
+      writer.start(
+        [wrapped ? Math.min(x, d.end[0]) : x, y],
+        wrapped ? width : null,
+        existing || undefined,
+      )
+      return
+    }
     if (d.type === 'transform' && d.op) execute({ type: 'transform', ids: d.ids, ...d.op })
     if (d.type === 'vertex') execute({ type: 'vertices', id: d.shape.id, points: d.shape.points })
     if (d.type === 'erase' && d.fragments.size) execute({ type: 'erase', fragments: d.fragments })
@@ -584,16 +761,37 @@ export function createEditor(container, options = {}) {
       execute({ type: 'add', elements: [d.shape] })
     }
   }
+  let openRequest = 0
+  // File picker only. Do not discard the active drawing until every asset is ready.
+  async function openFile(file, checkReplace) {
+    const request = ++openRequest
+    const current = () => !disposed && !readOnly && !signature && request === openRequest
+    if (!current()) return false
+    if (file.size > limit) throw Error('Document exceeds 16 MiB.')
+    const raw = await file.text()
+    if (!current()) return false
+    const next = history(raw, options.history)
+    const decoded = await decodeImages(next.value)
+    if (!current() || !checkReplace()) return false
+    installScene(next, true, decoded)
+    return true
+  }
   function loadScene(scene, { discard = false } = {}) {
-    const next = history(scene, options.history)
+    installScene(history(scene, options.history), discard)
+  }
+  function installScene(next, discard, decoded) {
     if (pending) throw Error('Save in progress')
     if (!discard && api.isDirty())
       throw Error('Unsaved drawing. Save or confirm replacement first.')
+    writer.finish(true)
     finish(true)
     contacts.clear()
     pinch = null
     generation++
+    openRequest++
     model = next
+    updatePaper()
+    prepareImages(decoded)
     saved = model.value
     selection = []
     index = new SpatialIndex(model.value.elements)
@@ -601,6 +799,7 @@ export function createEditor(container, options = {}) {
   }
   function flushSync() {
     finish()
+    writer.finish()
     return JSON.stringify(model.value)
   }
   function flush() {
@@ -623,6 +822,12 @@ export function createEditor(container, options = {}) {
     return promise
   }
   const api = {
+    get ready() {
+      return Promise.all([ready, imageReady]).then(() => {})
+    },
+    setTextStyle: writer.style,
+    commitText: () => writer.finish(false, true),
+    cancelText: () => writer.finish(true, true),
     getScene: () => structuredClone(model.value),
     serialize: flushSync,
     loadScene,
@@ -630,6 +835,7 @@ export function createEditor(container, options = {}) {
     flushSync,
     flush,
     isDirty: () =>
+      writer.active ||
       model.value !== saved ||
       drag?.type === 'create' ||
       drag?.type === 'vertex' ||
@@ -637,6 +843,7 @@ export function createEditor(container, options = {}) {
       (drag?.type === 'erase' && !!drag.fragments.size) ||
       (drag?.type === 'move' && !!(drag.dx || drag.dy)),
     getState: state,
+    resetBrush: () => drawing(tool) && setBrush(defaults(tool)),
     setSnapping(mode) {
       if (!['off', 'grid', 'objects'].includes(mode)) throw Error('Unknown snapping mode')
       snapping = mode
@@ -647,10 +854,12 @@ export function createEditor(container, options = {}) {
     execute,
     clear: () => execute({ type: 'clear' }),
     undo: () => {
+      writer.finish()
       finish()
       return !readOnly && model.undo() && changed()
     },
     redo: () => {
+      writer.finish()
       finish()
       return !readOnly && model.redo() && changed()
     },
@@ -674,13 +883,17 @@ export function createEditor(container, options = {}) {
     zoomToSelection: () => fit(selected()),
     zoom,
     setReadOnly(v) {
+      openRequest++
+      writer.finish(true)
       finish()
       readOnly = !!v || options.preset === 'preview'
       setTool(signature ? (readOnly ? 'hand' : 'pen') : 'select')
     },
     setTheme(theme) {
-      root.dataset.theme = theme
-      refresh(true)
+      applyTheme(checkTheme(theme), themeOverride)
+    },
+    setThemeOverride(theme) {
+      applyTheme(hostTheme, theme === null ? null : checkTheme(theme))
     },
     toggleGrid() {
       dots = !dots
@@ -688,6 +901,7 @@ export function createEditor(container, options = {}) {
     },
     exportScene(format = 'png', opts) {
       finish()
+      writer.finish()
       if (format === 'png')
         return exportPNG(model.value, signature ? { ...opts, background: null, padding: 6 } : opts)
       if (format === 'json') return flushSync()
@@ -701,9 +915,11 @@ export function createEditor(container, options = {}) {
       subscribers.delete(cb)
     },
     destroy() {
-      finish()
+      writer.finish(true)
+      finish(true)
       disposed = true
       observer.disconnect()
+      ui?.destroy?.()
       abort.abort()
       cancelAnimationFrame(frame)
       subscribers.clear()
@@ -723,15 +939,24 @@ export function createEditor(container, options = {}) {
     if (readOnly) tool = 'hand'
   }
   container.append(root)
-  if (options.ui !== false) ui = toolbar(root, api, options)
+  if (options.ui !== false) ui = toolbar(root, api, options, openFile)
   const observer = new ResizeObserver(resize)
   observer.observe(board)
   listen(surface, 'pointerdown', down)
   listen(surface, 'dblclick', (e) => {
-    if (readOnly || tool !== 'select' || selection.length !== 1) return
-    const item = selected()[0]
-    if (!['polyline', 'polygon'].includes(item.type) || item.locked) return
+    if (signature || readOnly || tool !== 'select' || writer.active) return
     const [x, y] = world(pos(e), view)
+    const k = 6 / view.zoom
+    const item = index
+      .query([x - k, y - k, x + k, y + k])
+      .reverse()
+      .find((el) => hit(overlay, el, [x, y], k, index.frames))
+    if (!item || item.locked || selected().some((el) => el.locked)) return
+    if (item.type === 'text' || (labelable(item.type) && item.type !== 'polygon')) {
+      writer.start(null, null, item)
+      return
+    }
+    if (!['polyline', 'polygon'].includes(item.type)) return
     const points = [...item.points]
     let best = 8 / view.zoom,
       slot = -1
@@ -747,6 +972,7 @@ export function createEditor(container, options = {}) {
         slot = i + 1
       }
     }
+    if (slot < 0 && item.type === 'polygon') writer.start(null, null, item)
     if (slot > 0) {
       points.splice(slot, 0, [x, y])
       execute({ type: 'vertices', id: item.id, points })
@@ -768,8 +994,49 @@ export function createEditor(container, options = {}) {
       report(error)
     }
   }
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    listen(surface, name, end)
+  // Capture can drop before a coalesced move even though the same mouse or
+  // stylus is still drawing on this canvas. Keep that move on the normal
+  // input path. Never sample coordinates from a new owner or a hover.
+  function lostCapture(e) {
+    const d = drag
+    if (
+      e.pointerId !== d?.id ||
+      d.shape?.type !== 'pen' ||
+      !['mouse', 'pen'].includes(d.source) ||
+      !(e.buttons & 1)
+    )
+      return end(e)
+    if (d.recovery) return
+    const recovery = (d.recovery = new AbortController())
+    const observe = (event) => {
+      if (event.pointerId !== d.id || drag !== d) return
+      const here = event.composedPath().includes(surface)
+      if (here && event.type === 'gotpointercapture') {
+        recovery.abort()
+        delete d.recovery
+        return
+      }
+      if (
+        !here ||
+        event.type === 'pointerdown' ||
+        (event.type === 'pointermove' && !(event.buttons & 1))
+      )
+        end(e)
+    }
+    for (const name of [
+      'pointermove',
+      'pointerdown',
+      'pointerup',
+      'pointercancel',
+      'gotpointercapture',
+    ])
+      window.addEventListener(name, observe, { capture: true, signal: recovery.signal })
+  }
+  listen(surface, 'pointerleave', (e) => {
+    if (drag?.recovery && drag.id === e.pointerId) end(e)
+  })
+  listen(surface, 'lostpointercapture', lostCapture)
+  for (const name of ['pointerup', 'pointercancel']) listen(surface, name, end)
   listen(surface, 'contextmenu', (e) => e.preventDefault())
   listen(
     surface,
@@ -781,6 +1048,11 @@ export function createEditor(container, options = {}) {
     { passive: false },
   )
   listen(root, 'keydown', (e) => {
+    if (writer.active) {
+      if (e.key === 'Escape') writer.finish(true, true)
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) writer.finish(false, true)
+      return
+    }
     if (e.target.matches('input,textarea,select,summary')) return
     const k = e.key.toLowerCase(),
       mod = e.ctrlKey || e.metaKey
@@ -816,12 +1088,14 @@ export function createEditor(container, options = {}) {
     else if (mod && k === 'd' && !signature) execute({ type: 'duplicate' })
     else if (mod && k === 's' && ui && !signature) ui.save()
     else if (k === 'delete' || k === 'backspace') execute({ type: 'delete' })
-    else if (!mod && k.length === 1 && 'vhproeald'.includes(k))
+    else if (!mod && k.length === 1 && 'vhpbtroeald'.includes(k))
       setTool(
         {
           v: 'select',
           h: 'hand',
           p: 'pen',
+          b: 'brush',
+          t: 'text',
           r: 'rectangle',
           o: 'ellipse',
           e: tool === 'eraser' ? 'pen' : 'eraser',
@@ -850,6 +1124,7 @@ export function createEditor(container, options = {}) {
   listen(document, 'visibilitychange', () => {
     if (document.hidden) interrupt()
   })
+  prepareImages()
   resize()
   fit()
   return api

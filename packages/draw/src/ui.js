@@ -1,7 +1,13 @@
+import { widthControls } from './width.js'
+import { fonts } from './text.js'
 import { geometryControls, moreNames } from './panels.js'
 import { brushControls } from './controls.js'
-import { emptyScene, limit, readScene } from './core.js'
+import { emptyScene } from './core.js'
+import { validLink } from './links.js'
 const paths = {
+  brush: 'M8 14C11 9 18 2 21 3C22 6 15 13 10 16M8 14C3 13 6 19 2 20C8 22 13 18 8 14Z',
+  nib: 'M4 20l3-12 8-3 4 4-3 8-12 3 6-6M13 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M15 5l2-2 4 4-2 2',
+  text: 'M4 7V4h16v3M12 4v16M8 20h8',
   more: 'M3 3h7v7H3zM14 6.5a3.5 3.5 0 1 1 7 0 3.5 3.5 0 1 1-7 0M3 21l4-7 4 7zM14 17h7m-3.5-3.5v7',
   arrange: 'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',
   triangle: 'M12 3l10 18H2z',
@@ -34,6 +40,7 @@ const paths = {
   open: 'M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8z',
   save: 'M4 3h13l4 4v14H3V3zM8 3v6h8V3M8 21v-7h8v7',
   export: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  appTheme: 'M3 4h18v13H3zM8 21h8M12 17v4',
   moon: 'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11z',
   grid: 'M8 3v18M16 3v18M3 8h18M3 16h18',
   delete: 'M3 6h18M9 6V3h6v3m-10 0 2 15h10l2-15M10 10v7m4-7v7',
@@ -51,7 +58,7 @@ function download(blob, name) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
-export function toolbar(root, api, opts) {
+export function toolbar(root, api, opts, openFile) {
   const node = (name, cls, parent, text) => {
     const el = document.createElement(name)
     el.className = 'qd-' + cls
@@ -65,8 +72,14 @@ export function toolbar(root, api, opts) {
   brand.innerHTML = '<i>' + icon('pen') + '</i><strong>QuillenDraw</strong>'
   const { attribution } = opts
   if (attribution !== false) {
-    const link = typeof attribution === 'string' && /^https:\/\//i.test(attribution) && URL.canParse(attribution)
-    const credit = node(link ? 'a' : 'span', 'credit', brand.querySelector('strong'), 'by Quillen Labs')
+    const link =
+      typeof attribution === 'string' && /^https:\/\//i.test(attribution) && validLink(attribution)
+    const credit = node(
+      link ? 'a' : 'span',
+      'credit',
+      brand.querySelector('strong'),
+      'by Quillen Labs',
+    )
     if (link) {
       credit.href = attribution
       credit.target = '_blank'
@@ -102,7 +115,7 @@ export function toolbar(root, api, opts) {
     return b
   }
   if (opts.onSignature && !signature)
-    button(actions, 'sign', 'Signature pad', opts.onSignature, 'Sign')
+    button(actions, 'sign', 'Signature pad', opts.onSignature, 'Signature pad')
   const checkReplace = () =>
     !api.isDirty() ||
     confirm('Discard the changes in this drawing? Save a .qdraw file first to keep them.')
@@ -115,7 +128,6 @@ export function toolbar(root, api, opts) {
       api.loadScene(emptyScene(), { discard: true })
       title.textContent = 'Untitled'
       api.setTool('pen')
-      api.setBrush({ stroke: '#292844', width: 6, fill: 'none' })
     },
     'New',
   )
@@ -126,11 +138,7 @@ export function toolbar(root, api, opts) {
   file.onchange = async () => {
     try {
       const data = file.files[0]
-      if (!data) return
-      if (data.size > limit) throw Error('Document exceeds 16 MiB.')
-      const scene = readScene(await data.text())
-      if (!checkReplace()) return
-      api.loadScene(scene, { discard: true })
+      if (!data || !(await openFile(data, checkReplace))) return
       api.setTool('select')
       title.textContent = data.name.replace(/\.(json|qdraw)$/i, '')
       message('Drawing opened')
@@ -183,6 +191,8 @@ export function toolbar(root, api, opts) {
     select: 'Select',
     hand: 'Pan',
     pen: 'Pen',
+    brush: 'Brush',
+    text: 'Text',
     eraser: 'Eraser',
     line: 'Line',
     arrow: 'Arrow',
@@ -193,8 +203,10 @@ export function toolbar(root, api, opts) {
   Object.keys(names).forEach((tool, i) => {
     if (signature && !['hand', 'pen', 'eraser'].includes(tool)) return
     if (i === 2) node('span', 'rule', tools)
-    const b = button(tools, tool, names[tool], () => api.setTool(tool))
-    b.title += ' (' + 'VHPELAROD'[i] + ')'
+    const b = button(tools, signature && tool === 'pen' ? 'nib' : tool, names[tool], () =>
+      api.setTool(tool),
+    )
+    b.title += ' (' + 'VHPBTELAROD'[i] + ')'
     buttons[tool] = b
   })
   const history = panel('history', 'History')
@@ -209,6 +221,8 @@ export function toolbar(root, api, opts) {
   const inks = signature
     ? ['#000000', '#1a3a6b', '#2b4fa3', '#4a3a8b']
     : ['#292844', '#6854df', '#ea6348', '#e6972a', '#16877e', '#2677d9']
+  let textMode = false
+  const setColor = (stroke) => (textMode ? api.setTextStyle({ stroke }) : api.setBrush({ stroke }))
   const swatches = inks.map((stroke, i) => {
     const b = node('button', 'ink', row)
     b.type = 'button'
@@ -217,26 +231,15 @@ export function toolbar(root, api, opts) {
       ? ['Black', 'Navy', 'Royal', 'Indigo'][i]
       : ['Ink', 'Iris', 'Coral', 'Amber', 'Jade', 'Azure'][i]
     b.setAttribute('aria-label', b.title)
-    b.onclick = () => api.setBrush({ stroke })
+    b.onclick = () => setColor(stroke)
     return b
   })
   const custom = node('input', 'custom', row)
   custom.type = 'color'
   custom.title = 'Custom stroke'
   custom.setAttribute('aria-label', custom.title)
-  custom.onchange = () => api.setBrush({ stroke: custom.value })
-  node('span', 'label', style, 'Width')
-  const widths = node('div', 'row', style)
-  const weights = signature ? [0.5, 1, 1.5, 2] : [2, 3, 6, 10]
-  const lines = weights.map((width) => {
-    const b = node('button', 'line', widths)
-    b.type = 'button'
-    b.title = width + ' px'
-    b.setAttribute('aria-label', b.title)
-    node('i', 'weight', b).style.height = (signature ? width * 3 : width) + 'px'
-    b.onclick = () => api.setBrush({ width })
-    return b
-  })
+  custom.onchange = () => setColor(custom.value)
+  const updateWidth = widthControls({ api, node, style, signature })
   const fill = node('label', 'fill', style)
   const toggle = node('input', 'check', fill)
   toggle.type = 'checkbox'
@@ -248,6 +251,37 @@ export function toolbar(root, api, opts) {
   toggle.onchange = () => api.setBrush({ fill: toggle.checked ? tint.value : 'none' })
   tint.onchange = () => api.setBrush({ fill: tint.value })
   custom.hidden = signature
+  const typography = node('div', 'typography', style)
+  const fields = {}
+  function field(key, title, choices) {
+    const row = node('label', 'field', typography, title)
+    const input = node(choices ? 'select' : 'input', 'geo-input', row)
+    input.setAttribute('aria-label', title)
+    if (choices) {
+      for (const choice of choices) input.add(new Option(choice, choice))
+    } else {
+      const isSize = key === 'size'
+      Object.assign(input, {
+        type: isSize ? 'number' : 'range',
+        min: isSize ? 6 : 0.05,
+        max: isSize ? 512 : 1,
+        step: isSize ? 1 : 0.05,
+      })
+    }
+    input.onchange = () => {
+      if (!input.checkValidity() || !input.value) {
+        input.value = api.getState().textStyle[key]
+        return
+      }
+      api.setTextStyle({ [key]: choices ? input.value : Number(input.value) })
+    }
+    fields[key] = input
+  }
+  field('font', 'Font', fonts)
+  field('size', 'Font size')
+  field('align', 'Alignment', ['left', 'center', 'right'])
+  field('opacity', 'Text opacity')
+  const done = button(typography, 'text', 'Finish editing', () => api.commitText(), 'Done')
   const updateBrush = brushControls({
     root,
     api,
@@ -290,9 +324,10 @@ export function toolbar(root, api, opts) {
   button(view, 'fit', 'Fit drawing', api.zoomToFit)
   const theme = panel('theme', 'Appearance')
   const grid = button(theme, 'grid', 'Toggle grid', api.toggleGrid)
-  button(theme, 'moon', 'Toggle theme', () =>
-    api.setTheme(api.getState().theme === 'dark' ? 'light' : 'dark'),
+  const toggleTheme = button(theme, 'moon', 'Toggle theme', () =>
+    api.setThemeOverride(api.getState().theme === 'dark' ? 'light' : 'dark'),
   )
+  const follow = button(theme, 'appTheme', 'Follow app theme', () => api.setThemeOverride(null))
   theme.hidden = signature
   const footer = node('div', 'footer', root)
   const pressed = (b, val) => b.setAttribute('aria-pressed', String(val))
@@ -304,32 +339,48 @@ export function toolbar(root, api, opts) {
     newBtn.disabled = openBtn.disabled = s.readOnly
     undo.disabled = !s.canUndo || s.readOnly
     redo.disabled = !s.canRedo || s.readOnly
-    actions2.hidden = !s.selection.length || s.readOnly
-    const active = s.selection.length || !['select', 'hand'].includes(s.tool)
+    actions2.hidden = !s.selection.length || s.readOnly || s.editingText
+    textMode = s.editingText || s.selectionType === 'text' || s.tool === 'text'
+    typography.hidden = !textMode
+    done.hidden = !s.editingText
+    const color = textMode ? s.textStyle.stroke : s.brush.stroke
+    for (const [k, input] of Object.entries(fields)) input.value = s.textStyle[k]
+    const active = s.editingText || s.selection.length || !['select', 'hand'].includes(s.tool)
     style.hidden = !active || s.readOnly || s.locked || ['eraser', 'lasso'].includes(s.tool)
     updateBrush(s)
+    updateWidth(s, textMode)
     updateGeometry(s)
-    swatches.forEach((b, i) => pressed(b, inks[i] === s.brush.stroke))
-    lines.forEach((b, i) => pressed(b, weights[i] === s.brush.width))
-    custom.value = s.brush.stroke
+    swatches.forEach((b, i) => pressed(b, inks[i] === color))
+    custom.value = color
     toggle.checked = s.brush.fill !== 'none'
     if (toggle.checked) tint.value = s.brush.fill
-    fill.hidden = ['pen', 'line', 'arrow', 'polyline', 'curve'].includes(s.selectionType || s.tool)
+    fill.hidden =
+      textMode ||
+      ['pen', 'brush', 'text', 'line', 'arrow', 'polyline', 'curve'].includes(
+        s.selectionType || s.tool,
+      )
     percent.textContent = Math.round(s.viewport.zoom * 100) + '%'
     pressed(grid, s.dots)
-    footer.textContent = s.readOnly
-      ? 'Read only'
-      : s.tool === 'eraser'
-        ? s.eraser.partial
-          ? 'Erase part of a pen stroke'
-          : 'Erase whole objects'
-        : s.tool === 'pen'
-          ? 'Draw with pen or mouse   ·   Two fingers to pan and zoom'
-          : s.selection.length
-            ? s.selection.length + ' selected   ·   Drag to move   ·   Delete to remove'
-            : s.tool === 'select'
-              ? 'Select an object   ·   Space + drag to pan   ·   Scroll to zoom'
-              : (names[s.tool] || moreNames[s.tool]) + '   ·   Esc to select'
+    pressed(toggleTheme, s.theme === 'dark')
+    toggleTheme.title = s.theme === 'dark' ? 'Use light paper' : 'Use dark paper'
+    follow.hidden = s.themeOverride === null
+    footer.textContent = s.editingText
+      ? 'Ctrl / Cmd + Enter to finish   ·   Esc to cancel'
+      : s.tool === 'text'
+        ? 'Click to write   ·   Drag to wrap   ·   Double-click a shape to label it'
+        : s.readOnly
+          ? 'Read only'
+          : s.tool === 'eraser'
+            ? s.eraser.partial
+              ? 'Erase part of a pen stroke'
+              : 'Erase whole objects'
+            : ['pen', 'brush'].includes(s.tool)
+              ? 'Draw with pen or mouse   ·   Two fingers to pan and zoom'
+              : s.selection.length
+                ? s.selection.length + ' selected   ·   Drag to move   ·   Delete to remove'
+                : s.tool === 'select'
+                  ? 'Select an object   ·   Space + drag to pan   ·   Scroll to zoom'
+                  : (names[s.tool] || moreNames[s.tool]) + '   ·   Esc to select'
   }
-  return { update, message, save }
+  return { update, message, save, destroy: updateWidth.destroy }
 }

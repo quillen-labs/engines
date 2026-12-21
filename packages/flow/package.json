@@ -1,6 +1,6 @@
 {
   "name": "@quillen-labs/flow",
-  "version": "0.4.0-rc.3",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "author": "Quillen Labs",
@@ -25,7 +25,6 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@xyflow/react": "12.10.2",
     "html-to-image": "^1.11.13",
     "react-icons": "^5.0.0"
   },
@@ -37,6 +36,7 @@
     "./routing": "./routing.js",
     "./extensions": "./extensions.js",
     "./themes": "./themes.scss",
+    "./legacy": "./legacy.js",
     "./serialization": "./serialization.js",
     "./runtime": "./runtime.js",
     "./scenario": "./Scenario.jsx",

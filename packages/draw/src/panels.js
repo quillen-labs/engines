@@ -92,6 +92,7 @@ export function geometryControls({
       },
       label,
     )
+    buttons[tool].dataset.qdTool = tool
   }
   const snapRow = section(palette, 'Snap to')
   const modes = ['off', 'grid', 'objects'].map((mode, i) =>
@@ -149,6 +150,18 @@ export function geometryControls({
     close()
     message('Restore in More tools → Show all')
   })
+  hide.dataset.qdAction = 'hide'
+  const linkRow = section(arrange, 'Link')
+  const linkField = node('input', 'geo-input', linkRow)
+  linkField.setAttribute('aria-label', 'Element link')
+  linkField.placeholder = 'https://…'
+  linkField.maxLength = 2048
+  const applyLink = action(linkRow, 'Apply', () => {
+    const [id] = api.getSelection()
+    api.execute({ type: 'link', id, link: linkField.value.trim() || null })
+    close()
+  })
+  let lastLinkKey
   const transforms = section(arrange, 'Transform')
   for (const [label, props] of [
     ['Flip X', { sx: -1 }],
@@ -236,7 +249,7 @@ export function geometryControls({
   field('sides', 'Sides', null, (s, t) => t === 'hexagon')
   return (s) => {
     const type = s.selectionType || s.tool
-    extra.hidden = type === 'pen'
+    extra.hidden = s.editingText || ['pen', 'brush', 'text'].includes(type)
     for (const update of controls) update(s, type)
     for (const [tool, b] of Object.entries(buttons)) {
       b.disabled = s.readOnly
@@ -256,6 +269,14 @@ export function geometryControls({
     group.disabled = s.units < 2 || s.locked
     ungroup.disabled = !s.grouped || s.locked
     hide.disabled = s.locked
+    linkRow.hidden = s.selection.length !== 1 || s.readOnly
+    linkRow.previousElementSibling.hidden = linkRow.hidden
+    linkField.disabled = applyLink.disabled = s.locked
+    const key = JSON.stringify([s.selection[0], s.selectionLink])
+    if (key !== lastLinkKey) {
+      linkField.value = s.selectionLink ?? ''
+      lastLinkKey = key
+    }
     for (const row of [transforms, order, align, space, clip]) {
       for (const b of row.children)
         b.disabled =

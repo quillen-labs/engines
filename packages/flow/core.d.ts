@@ -19,3 +19,6 @@ export function remove(graph:Graph,ids:string[],links?:string[]):Graph
 export function fragment(graph:Graph,ids:string[]):Graph
 export function paste(graph:Graph,part:Graph,offset?:Point):Graph
 export function history(initial:Graph,limit?:number):{readonly value:Graph;readonly canUndo:boolean;readonly canRedo:boolean;commit(next:Graph,key?:string|null):Graph;undo():Graph;redo():Graph}
+export function branchLabel(graph:Graph,source:string):string
+export function insertWaypoint(graph:Graph,edge:Edge,pos:Point):Point[]
+export function splitConnection(graph:Graph,id:string,block:Node):Graph

@@ -1,9 +1,9 @@
+import {httpsTarget as remote} from './links.js'
 import {NodeSelection} from 'prosemirror-state'
 import {el,button,popupForm,commit} from './ui.js'
 import {imageData,fileData,validImage} from './images.js'
 import {clean} from './formats.js'
 
-const remote=s=>typeof s==='string' && /^https:\/\/[^\s]+$/i.test(s) && URL.canParse(s)
 const asset=s=>typeof s==='string' && /^asset:[\w.-]+$/.test(s)
 const text=s=>typeof s==='string'
 const rules={title:text,caption:text,description:text,transcript:text,poster:validImage,track:s=>/^data:text\/vtt;base64,[a-z0-9+/=]+$/i.test(s),language:s=>/^[a-zA-Z-]{2,20}$/.test(s),width:[1,100],height:[0,4096],align:['left','center','right']}
@@ -28,7 +28,7 @@ export function player(a,adapter,controls,exported=false) {
   control.setAttribute('aria-label',o.title||kind)
   control.style.width='100%'
   if(o.height)control.style.height=o.height+'px'
-  if(o.poster)control.poster=o.poster
+  if(o.poster?.startsWith('data:'))control.poster=o.poster
   if(kind==='video')control.playsInline=true
   if(o.title)dom.append(el('strong','',o.title))
   const status=el('p','qt-error')
@@ -48,7 +48,7 @@ export function player(a,adapter,controls,exported=false) {
     control.src=url
   }
   if(remote(src)){
-    if(exported){control.preload='none';control.src=src}
+    if(exported)control.preload='none'
     else{
       control.hidden=true
       const start=button('Load '+kind+' from '+new URL(src).hostname,()=>{start.remove();control.hidden=false;load(src)})

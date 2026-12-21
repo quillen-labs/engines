@@ -1,8 +1,7 @@
 import {TextSelection} from 'prosemirror-state'
 import {button,commit,el,popupForm} from './ui.js'
-import {annotatedRanges} from './records.js'
+import {annotatedRanges,captionNotes,opaqueId as id} from './records.js'
 
-const id=()=>crypto.randomUUID()
 const titles={note:'Footnote',comment:'Comment',suggestion:'Suggest a change',bookmark:'Bookmark'}
 function jump(api,ui,from,to=from){
   const {view}=api
@@ -10,9 +9,40 @@ function jump(api,ui,from,to=from){
   ui.dialog.close()
   view.focus()
 }
+function kindOf(entry){
+  return entry.type==='bookmark'?'bookmark':entry.mark.attrs.kind||'note'
+}
+export function openReview(api,event){
+  const node=event.target.closest?.('[data-review-index]')
+  if(!node||api.config().disabled||event.shiftKey||event.detail>1)return false
+  const ranges=annotatedRanges(api.view.state.doc)
+  const entry=ranges[Number(node.dataset.reviewIndex)]
+  if(!entry)return false
+  const related=ranges.filter(r=>r===entry||r.from<entry.to&&r.to>entry.from)
+  if(related.length>1){
+    const ui=popupForm(api.root,'Choose review item',()=>{},'Done')
+    for(const r of related)ui.body.append(button(titles[kindOf(r)],()=>{
+      ui.dialog.close()
+      annotate(api,kindOf(r),r)
+    }))
+    ui.show()
+  }else annotate(api,kindOf(entry),entry)
+  event.preventDefault()
+  return true
+}
 export function navigator(api,review){
   const {view,root}=api,s=view.state
   const ui=popupForm(root,review?'Review and notes':'Document outline',()=>{},'Done')
+  if(review){
+    const category=ui.field('category','Show',{all:'All items',note:'Footnotes',comment:'Comments',suggestion:'Suggestions',bookmark:'Bookmarks'},'all')
+    const empty=el('small','','No items in this category.')
+    empty.hidden=true
+    ui.body.append(empty)
+    category.oninput=()=>{
+      for(const row of ui.body.querySelectorAll('.qt-review-row'))row.hidden=category.value!=='all'&&row.dataset.kind!==category.value
+      empty.hidden=!!ui.body.querySelector('.qt-review-row:not([hidden])')
+    }
+  }
   const entries=[]
   const found=annotatedRanges(s.doc)
   if(!review)s.doc.descendants((node,pos)=>{
@@ -23,17 +53,34 @@ export function navigator(api,review){
     const {from,to,type,mark}=entry
     const a=mark.attrs
     if(!review&&type==='bookmark')entries.push({pos:from,label:'Bookmark · '+a.name})
-    if(!review||type==='bookmark')continue
+    if(!review)continue
     const record=type==='footnote'?s.doc.attrs.footnotes.items.find(n=>n.id===a.id):a
-    const label=(a.resolved?'Resolved · ':'')+titles[a.kind||'note']+' · '+s.doc.textBetween(from,to)
+    const label=(a.resolved?'Resolved · ':'')+titles[kindOf(entry)]+' · '+s.doc.textBetween(from,to)
     const row=el('div','qt-review-row')
     row.append(button(label,()=>jump(api,ui,from,to)))
-    row.append(el('div','',record.title),el('p','',record.body??record.description))
-    const kind=a.kind||'note'
+    row.append(el('div','',record.name||record.title),el('p','',record.body??record.description))
+    const kind=kindOf(entry)
+    row.dataset.kind=kind
     if(api.config().features[kind]!==false)row.append(button(kind==='suggestion'?'Review suggestion':'Review '+titles[kind].toLowerCase(),()=>{
       ui.dialog.close()
       annotate(api,kind,entry)
     }))
+    ui.body.append(row)
+  }
+  const captions=review?captionNotes(s.doc):[]
+  for(const entry of captions){
+    const note=s.doc.attrs.footnotes.items.find(n=>n.id===entry.id)
+    const row=el('div','qt-review-row')
+    row.dataset.kind='note'
+    const label='Caption footnote · '+entry.text
+    if(api.allowsCaption(entry.type)&&api.config().features.note!==false){
+      row.append(button(label,()=>{
+        if(view.state.doc!==s.doc)return
+        ui.dialog.close()
+        api.editCaption(entry.pos,entry.id)
+      }))
+    }else row.append(el('strong','',label))
+    row.append(el('div','',note.title),el('p','',note.description))
     ui.body.append(row)
   }
   if(!review)for(const item of entries.sort((a,b)=>a.pos-b.pos)){
@@ -41,7 +88,7 @@ export function navigator(api,review){
     b.style.marginInlineStart=((item.level||1)-1)*12+'px'
     ui.body.append(b)
   }
-  if(!ui.body.childElementCount)ui.body.append(el('p','',review?'Select some text to add a note, comment or suggestion.':'Add headings or bookmarks to navigate this document.'))
+  if(review?!found.length&&!captions.length:!entries.length)ui.body.append(el('p','',review?'Select some text to add a note, comment or suggestion.':'Add headings or bookmarks to navigate this document.'))
   ui.show()
 }
 export function annotate(api,kind,target){
@@ -52,7 +99,8 @@ export function annotate(api,kind,target){
   const old=hit?.mark.attrs
   const items=s.doc.attrs.footnotes?.items
   const existing=ck?items?.find(i=>i.id===old?.id):old
-  const {from,to}=hit||s.selection
+  const selection=TextSelection.between(s.selection.$from,s.selection.$to)
+  const {from,to}=hit||selection
   const selected=s.doc.textBetween(from,to)
   const mark=s.schema.marks[type]
   const valid=selected.trim()&&s.doc.resolve(from).sameParent(s.doc.resolve(to))&&s.doc.resolve(from).parent.type.name!=='pre'
@@ -78,9 +126,14 @@ export function annotate(api,kind,target){
     }
     commit(view,tr)
   },hit?'Update':'Add')
-  if(!valid||old?.kind&&old.kind!==kind||!target&&hit&&!s.selection.empty&&(from>s.selection.from||to<s.selection.to)){
+  if(hit){
+    ui.dialog.classList.add('qt-annotation')
+    ui.body.append(button('Go to text',()=>jump(api,ui,from,to)))
+  }
+  if(!valid||old?.kind&&old.kind!==kind||!target&&hit&&!s.selection.empty&&(from>selection.from||to<selection.to)){
     ui.submit.hidden=true
-    ui.body.append(el('p','',!valid?'Select text within one paragraph first.':'This range already contains a review mark. Open Review and notes to edit it.'))
+    ui.body.append(el('p','',!valid?'Select text within one paragraph first.':'This range already contains a review mark.'))
+    if(hit)ui.body.append(button('Open existing review',()=>{ui.dialog.close();annotate(api,kindOf(hit),hit)}))
     ui.show()
     return
   }
@@ -106,27 +159,27 @@ export function annotate(api,kind,target){
     commit(view,tr)
     ui.dialog.close()
   }
-  if(hit){
+  if(!view.editable||api.config().features[kind]===false){
+    ui.submit.hidden=true
+    for(const field of Object.values(ui.fields))field.disabled=true
+  }else if(hit){
+    if(kind==='comment')ui.footer.prepend(button(old.resolved?'Reopen':'Resolve',()=>{
+      ui.fields.resolved.checked=!old.resolved
+      ui.form.requestSubmit()
+    }))
     ui.footer.prepend(button(kind==='suggestion'?'Reject':'Remove',()=>finish(false)))
     if(kind==='suggestion')ui.footer.prepend(button('Accept',()=>finish(true)))
   }
   ui.show()
-}
-export function revisions(api){
-  const {root,view,history}=api
-  const ui=popupForm(root,'Saved versions',v=>{
-    if(!v.name.trim())throw Error('Enter a version name.')
-    history.unshift({name:v.name,doc:view.state.doc})
-    history.length=Math.min(20,history.length)
-  },'Save version')
-  ui.body.append(el('small','','The last 20 versions stay in this editor until the document is replaced or closed.'))
-  ui.field('name','Version name','text','',{required:true,maxLength:80})
-  for(const item of history){
-    const row=el('div','qt-review-row')
-    row.append(el('strong','',item.name),el('p','',item.doc.textBetween(0,item.doc.content.size,' ').slice(0,170)))
-    row.append(button('Restore',()=>{api.replace(item.doc);ui.dialog.close()}),
-      button('Forget',()=>{history.splice(history.indexOf(item),1);row.remove()}))
-    ui.body.append(row)
+  if(hit){
+    const anchor=view.dom.querySelector('[data-review-index="'+ranges.indexOf(hit)+'"]')
+    if(!anchor)return
+    const rect=anchor.getBoundingClientRect(),box=ui.dialog.getBoundingClientRect()
+    const above=rect.top-box.height-10,below=rect.bottom+10
+    if(above>0||below+box.height<innerHeight){
+      ui.dialog.style.setProperty('--review-height',box.height+'px')
+      ui.dialog.style.setProperty('--review-top',(below+box.height<innerHeight?below:above)+'px')
+      ui.dialog.style.setProperty('--review-left',Math.max(4,Math.min(innerWidth-box.width-4,rect.left))+'px')
+    }
   }
-  ui.show()
 }

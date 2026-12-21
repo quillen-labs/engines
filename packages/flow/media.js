@@ -14,6 +14,26 @@ export const mediaTypes = [
   'video/ogg',
 ];
 export const mediaLimit = 2 * 1024 * 1024;
+// Resources are inert relative filenames, including an empty field while editing.
+// Check escaped path separators and dot segments without rewriting stored names.
+export function relativeMediaFile(ref) {
+  if (typeof ref !== 'string' || ref.length > 4096) return false;
+  const path = ref.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  return (
+    !/[\x00-\x1f\x7f\\:]/.test(path) &&
+    !path.trimStart().startsWith('/') &&
+    !path.split('/').some((part) => part.trim() === '..') &&
+    !/%[0-9a-f]{2}/i.test(path)
+  );
+}
+
+export function checkResources(resources) {
+  if (resources == null) return;
+  check(record(resources), 'Invalid resources');
+  for (const ref of Object.values(resources))
+    check(relativeMediaFile(ref), 'Unsafe media reference');
+}
+
 export function mediaOf(graph) {
   const library = graph?.extensions?.quillenFlowMedia;
   if (library === undefined) return {};
@@ -29,7 +49,8 @@ export function mediaOf(graph) {
         mediaTypes.includes(clip?.type) &&
         typeof clip.name === 'string' &&
         clip.name.length > 0 &&
-        !/[\\/\x00-\x1F]/.test(clip.name),
+        relativeMediaFile(clip.name) &&
+        !/[\\/]/.test(clip.name),
       'Invalid media attachment',
     );
     const data = clip.data;

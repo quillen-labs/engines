@@ -12,7 +12,7 @@ export const sha = bytes=>createHash('sha256').update(bytes).digest('hex')
 export async function consumer(run, versions={}) {
   const dir=mkdtempSync(join(tmpdir(),'quillen-check-'))
   try {
-    const deps=Object.fromEntries(['react','react-dom','@types/react','@types/react-dom','@xyflow/react','react-icons','html-to-image'].map(k=>[k,versions[k]||tools[k]]))
+    const deps=Object.fromEntries(['react','react-dom','@types/react','@types/react-dom','react-icons','html-to-image'].map(k=>[k,versions[k]||tools[k]]))
     assert.equal(manifest.length,3)
     for(const entry of manifest) {
       const file=resolve('dist',entry.filename)
@@ -42,7 +42,7 @@ export async function consumer(run, versions={}) {
   }
 }
 export async function bundle(dir,contents,loader='tsx',format='iife') {
-  const result=await build({stdin:{resolveDir:dir,contents,loader},bundle:true,format,
+  const result=await build({stdin:{resolveDir:dir,contents,loader},bundle:true,format,loader:{'.woff2':'dataurl'},
     globalName:format==='iife'?'demo':undefined,jsx:'automatic',write:false,outfile:'index.js',
     target:'es2022',minify:true,define:{'process.env.NODE_ENV':'"production"'},legalComments:'inline'})
   const out={}

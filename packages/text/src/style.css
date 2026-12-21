@@ -1,6 +1,7 @@
 @import 'prosemirror-view/style/prosemirror.css';
 @import 'prosemirror-tables/style/tables.css';
 @import './controls.css';
+@import './workspace.css';
 
 
 .qt {
@@ -28,14 +29,17 @@
 .qt .ProseMirror blockquote { border-left:3px solid var(--accent); margin:1.45em 0; padding-left:1.15em; color:var(--accent); font-style:italic; font-size:1.13em }
 .qt .ProseMirror blockquote p:last-child { margin-bottom:0 }
 .qt [hidden] {display:none!important}
-.qt .qt-field {display:block; width:100%; min-width:0; border:0; background:none; color:inherit; border-radius:inherit; resize:vertical; font:inherit}
+.qt .qt-field {display:block; width:100%; min-width:0; border:0; background:none; color:inherit; border-radius:inherit; resize:none; font:inherit}
 .qt :is(.ProseMirror,.qt-field) {
   font-size:var(--qt-fontSize,17px); line-height:var(--qt-lineHeight,1.6); padding:var(--qt-padding,24px);
 }
 .qt .ProseMirror p {margin:0 0 var(--qt-gap,12px);text-indent:var(--qt-indent,0)}
 .qt .ProseMirror :is(li,th,td,blockquote) p {text-indent:0}
-.qt .ProseMirror p:last-child {margin-bottom:0}
+/* The column handle follows the final cell paragraph only during resize hover. */
+.qt .ProseMirror p:last-child,
+.qt .ProseMirror :is(td,th)>p:has(+ .column-resize-handle:last-child) {margin-bottom:0}
 .qt .qt-field {text-indent:var(--qt-indent,0)}
+.qt textarea.qt-field {resize:vertical;min-height:calc(var(--size) + 10px)}
 .qt-empty::before {content:attr(aria-placeholder);float:left;height:0;opacity:.5;pointer-events:none}
 .qt-disabled {opacity:.62}
 .qt .qt-stats,.qt .qt-layout {display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);font-size:13px;padding:12px 18px}

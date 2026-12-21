@@ -1,3 +1,7 @@
+import {releaseView} from './release-view.js'
+import {editDestination} from './destinations.js'
+import {openReview} from './review.js'
+import {isHistoryTransaction} from 'prosemirror-history'
 import {noteNumbers} from './records.js'
 import {writing,writingLabels,taskView,smartRules} from './writing.js'
 import { EditorState, Plugin } from 'prosemirror-state'
@@ -17,7 +21,7 @@ import { baseKeymap, chainCommands, lift, setBlockType, toggleMark, wrapIn } fro
 import { wrapInList, liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list'
 import { inputRules, wrappingInputRule, textblockTypeInputRule, undoInputRule } from 'prosemirror-inputrules'
 import {compatibleClipboard} from './clipboard.js'
-import {formatOf,readFragment,writeCK,legacyLink,listIdentity,supported} from './compat.js'
+import {formatOf,readFragment,writeRichHTML,legacyLink,listIdentity,supported} from './compat.js'
 import { schema, htmlOf, linkTarget, plainDoc } from './document.js'
 
 const { nodes: n, marks: m } = schema
@@ -62,23 +66,30 @@ export function createEngine(root, options, changed) {
   const {plugins = [], label = 'Document', mode, maxLength, extensions = {}, shortcuts = true, autoformat = true} = options
   const plain = mode === 'plain'
   const initial = options.value ?? options.html ?? ''
-  const ck=formatOf(options)==='ckeditor5'
+  const ck=formatOf(options)==='rich-html'
   const warning=el('div','qt-compat-warning')
   warning.setAttribute('role','status')
   function issue(code,message){
     warning.textContent=message
-    options.onCompatibilityIssue?.({format:ck?'ckeditor5':'native',code,message})
+    options.onCompatibilityIssue?.({format:ck?'rich-html':'native',code,message})
   }
   function parse(value,footnotes=options.footnotes){
     if(plain)return plainDoc(value)
     try{return readFragment(value,{...options,footnotes}).doc}
     catch(e){issue(e.report?.limitations[0]||'markup',e.message);throw e}
   }
-  const doc=parse(initial)
-  let baseline = doc, original = initial, config = options
+  let baseline=parse(initial),original=initial,config=options
   const editable = () => !config.readOnly && !config.disabled
   const textOf = node => node.textBetween(0,node.content.size,'\n','\n')
-  const getValue = () => plain ? textOf(view.state.doc) : view.state.doc.eq(baseline) ? original : (ck?writeCK:htmlOf)(view.state.doc)
+  let lastDoc,lastValue
+  function getValue(){
+    const doc=view.state.doc
+    if(doc!==lastDoc){
+      lastValue=plain?textOf(doc):doc.eq(baseline)?original:(ck?writeRichHTML:htmlOf)(doc)
+      lastDoc=doc
+    }
+    return lastValue
+  }
   root.innerHTML = '<div class="qt-tools" role="group" aria-label="Formatting"></div>' +
     '<div class="qt-context" role="group" aria-label="Selection controls"></div><div class="qt-sheet"></div>' +
     '<dialog class="qt-dialog" aria-label="Edit link"><form>' +
@@ -87,19 +98,27 @@ export function createEngine(root, options, changed) {
     '<button type="submit">Apply</button></div></form></dialog>'
   root.append(warning)
   if(ck){
-    const note=el('div','qt-compat-note','CKEditor mode · Only shared formatting tools are available.')
+    const note=el('div','qt-compat-note','Rich HTML mode · Only shared formatting tools are available.')
     root.prepend(note)
   }
   const tools = root.querySelector('.qt-tools')
   const dialog = root.querySelector('dialog'), field = dialog.querySelector('input')
   const remove = dialog.querySelector('.remove')
+  const destination=button('Link destination',()=>{dialog.close();editDestination(api)})
+  if(ck&&options.compatibility.extended)remove.before(destination)
   function openLink(state, dispatch) {
     const {from, to, mark} = linkAt(state)
     if (!state.selection.$from.sameParent(state.selection.$to)) return false
+    if(ck&&['image','inlineImage'].includes(state.selection.node?.type.name)){
+      if(!config.imageControls.includes('link'))return false
+      if(!options.compatibility.extended&&state.selection.node.type.name==='image'&&!state.selection.node.attrs.imageLink)return false
+    }
     if (!dispatch) return true
-    field.value = mark?.attrs.href || ''
+    destination.hidden=!['heading','paragraph'].includes(state.selection.$from.parent.type.name)
+    const image=ck&&['image','inlineImage'].includes(state.selection.node?.type.name)?state.selection.node:null
+    field.value = image?image.attrs.imageLink||'':mark?.attrs.href || ''
     field.setCustomValidity('')
-    remove.hidden = !state.doc.rangeHasMark(from, to, m.link)
+    remove.hidden = image?!image.attrs.imageLink:!state.doc.rangeHasMark(from, to, m.link)
     dialog.showModal()
     field.select()
     return true
@@ -108,6 +127,12 @@ export function createEngine(root, options, changed) {
     if (!editable()) return
     const {state} = view
     const {from, to} = linkAt(state)
+    if(ck&&['image','inlineImage'].includes(state.selection.node?.type.name)){
+      if(!config.imageControls.includes('link')||!allowed('link'))return
+      commit(view,state.tr.setNodeAttribute(state.selection.from,'imageLink',href))
+      dialog.close()
+      return
+    }
     const tr = state.tr.removeMark(from, to, m.link)
     if (href) {
       if (from === to) tr.insertText(href, from)
@@ -117,7 +142,7 @@ export function createEngine(root, options, changed) {
     dialog.close()
   }
   dialog.querySelector('.cancel').onclick = () => dialog.close()
-  dialog.onclose = () => { if (root.isConnected) view.focus() }
+  dialog.onclose = () => { if (root.isConnected&&!root.querySelector('dialog[open]')) view.focus() }
   remove.onclick = () => applyLink(null)
   field.oninput = () => field.setCustomValidity('')
   dialog.querySelector('form').onsubmit = event => {
@@ -146,6 +171,7 @@ export function createEngine(root, options, changed) {
   const records=()=>view.state.doc.attrs.footnotes??undefined
   const getDocument=()=>({html:getValue(),...(records()?{footnotes:structuredClone(records())}:{})})
   function replace(next){
+    clipboard?.reset()
     const tr=view.state.tr.replaceWith(0,view.state.doc.content.size,next.content)
     for(const [key,value] of Object.entries(next.attrs))tr.setDocAttribute(key,value)
     commit(view,tr)
@@ -155,7 +181,7 @@ export function createEngine(root, options, changed) {
     view.focus()
     return commands[key](view.state,view.dispatch,view)
   }
-  const api={ck,parse:value=>parse(value,records()),replace,run:execute,history:[],value:getValue,get view(){return view},root,config:()=>config,options,refresh,mode:modeChange}
+  const api={ck,linkTarget,parse:value=>parse(value,records()),replace,run:execute,issue,value:getValue,get view(){return view},root,config:()=>config,options,refresh,mode:modeChange}
   const allowed=id=>config.features[id]!==false
   const show=(action,enabled=()=>true)=>(s,d)=>{if(!enabled(s))return false;if(d)action();return true}
   const commands = plain ? {undo,redo} : {
@@ -240,18 +266,19 @@ export function createEngine(root, options, changed) {
     }
   }
   const installed = [
+    new Plugin({props:{decorations:state=>api.searchDoc===state.doc?api.search:null}}),
     new Plugin({filterTransaction(tr,state) {
       if (!tr.docChanged) return true
       if (!editable()) return false
       if(ck&&!supported(tr.doc,options.compatibility.extended)){
-        issue('format','This edit requires a format outside the CKEditor subset.')
+        issue('format','This edit requires a format outside the Rich HTML subset.')
         return false
       }
       if (!plain || maxLength == null) return true
       const length = textOf(tr.doc).length
       return length <= maxLength || length < textOf(state.doc).length
     }}),
-    ...(ck?[listIdentity()]:[]),...plugins, history(), ...(!plain && autoformat ? [inputRules({ rules: [
+    ...(ck?[listIdentity()]:[]),...plugins, history({depth:75}), ...(!plain && autoformat ? [inputRules({ rules: [
       ...smartRules(()=>options.smartText!==false,id=>allowed(id)),
       rule(/^[-*] $/,n.bullet_list,'bullets'),rule(/^1\. $/,n.ordered_list,'numbers'),
       rule(/^> $/,n.blockquote,'quote'),headingRule,
@@ -260,13 +287,39 @@ export function createEngine(root, options, changed) {
   const attrs = () => ({role:'textbox','aria-label':label,'aria-multiline':'true',spellcheck:String(options.spellcheck ?? true),
     'aria-readonly':String(!!config.readOnly),'aria-disabled':String(!!config.disabled),tabindex:config.disabled ? '-1' : '0',
     'aria-placeholder': config.placeholder || ''})
-  const state = EditorState.create({doc, plugins:installed})
-  const clipboard=ck?compatibleClipboard(options,issue):null
+  const state = EditorState.create({doc:baseline, plugins:installed})
+  const clipboard=!plain?compatibleClipboard(options,issue,api.config):null
+  let pointer
   const view = new EditorView(root.querySelector('.qt-sheet'), {
     state, attributes:attrs, editable,
-    ...(clipboard?{handleDOMEvents:clipboard.handlers}:{}),
+    handleDOMEvents:clipboard?{...clipboard.handlers,
+      pointerdown:(_,e)=>{pointer={x:e.clientX,y:e.clientY};return false},
+      click:(_,e)=>{
+        const dragged=pointer&&e.detail>0&&Math.hypot(pointer.x-e.clientX,pointer.y-e.clientY)>6
+        pointer=null
+        return !dragged&&openReview(api,e)
+      },
+      keydown:(view,e)=>{
+        if((e.key==='Enter'||e.key===' ')&&openReview(api,e))return true
+        return clipboard.handlers.keydown(view,e)
+      },
+    }:{drop:(_,e)=>{e.preventDefault();return true}},
     handleKeyDown(view,e){
+      if(editable()&&!view.composing&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&
+        ['Backspace','Delete'].includes(e.key)&&view.state.selection.$cursor&&Intl.Segmenter){
+        const p=view.state.selection.$cursor,back=e.key==='Backspace'
+        const text=p.parent.textBetween(0,p.parent.content.size,'','\ufffc')
+        const index=p.parentOffset-(back?1:0)
+        if(index>=0&&index<text.length&&(text.charCodeAt(index)>127||text.charCodeAt(index+1)>127)){
+          const part=new Intl.Segmenter().segment(text).containing(index)
+          if(part.segment.length>1){
+            commit(view,view.state.tr.delete(p.start()+part.index,p.start()+part.index+part.segment.length))
+            return true
+          }
+        }
+      }
       if(e.key==='Escape'){
+        if(bar.dismiss())return true
         if(api.paint){api.paint=null;root.classList.remove('qt-paint');refresh();return true}
         if(root.matches('.qt-fullscreen,.qt-focus')){modeChange(null);return true}
       }
@@ -281,8 +334,9 @@ export function createEngine(root, options, changed) {
     }} : {decorations:noteNumbers,nodeViews:{task:taskView(api),image:imageView(api.config,options.imageAdapter,ck),inlineImage:imageView(api.config,options.imageAdapter,ck),media:node=>player(node.attrs,options.mediaAdapter,config.mediaControls)}}),
     dispatchTransaction(tr) {
       const result = this.state.applyTransaction(tr)
+      if(isHistoryTransaction(tr))clipboard?.reset()
       this.updateState(result.state)
-      refresh()
+      if(result.transactions.some(t=>t.docChanged||t.selectionSet||t.storedMarksSet))refresh()
       if (result.transactions.some(t => t.docChanged)){warning.textContent='';changed(getValue())}
     },
   })
@@ -305,6 +359,7 @@ export function createEngine(root, options, changed) {
     configure(next) {
       const newPlayer=!plain&&next.mediaControls.join()!==config.mediaControls.join()
       config = next
+      if(!editable()||config.features.image===false||config.features.paste===false)clipboard?.reset()
       if (!editable()) root.querySelectorAll('dialog[open]').forEach(d => d.close())
       view.setProps({attributes:attrs,editable,...(newPlayer?{nodeViews:{...view.props.nodeViews,media:node=>player(node.attrs,options.mediaAdapter,config.mediaControls)}}:{})})
       root.classList.toggle('qt-noresize',!resizeEnabled())
@@ -317,11 +372,13 @@ export function createEngine(root, options, changed) {
     },
     setValue(value,footnotes,paired=false) {
       if(paired&&!!footnotes!==!!options.footnotes)throw Error('Remount to change the record contract')
+      clipboard?.reset()
       if(value===getValue()&&(!paired||JSON.stringify(footnotes)===JSON.stringify(records())))return
       if(ck&&options.footnotes&&!paired)throw Error('Use setDocument for HTML with footnote records')
       const next = parse(value,footnotes)
-      clipboard?.reset()
-      api.history.length=0
+      lastDoc=lastValue=null
+      api.search=api.searchDoc=api.paint=null
+      root.classList.remove('qt-paint')
       warning.textContent=''
       root.querySelectorAll('dialog[open]').forEach(d => d.close())
       baseline = next
@@ -331,6 +388,13 @@ export function createEngine(root, options, changed) {
       return true
     },
     focus: () => view.focus(),
-    destroy() { releaseDrag?.();bar.destroy();root.querySelectorAll('dialog[open]').forEach(d=>d.close());view.destroy() },
+    destroy() {
+      try{
+        clipboard?.reset()
+        releaseDrag?.()
+        bar.destroy()
+        root.querySelectorAll('dialog[open]').forEach(d=>d.close())
+      }finally{releaseView(view)}
+    },
   }
 }

@@ -1,10 +1,11 @@
 import {autosave} from './autosave.js'
+import {copyControl} from './clipboard.js'
 import {extendedTools} from './conversion.js'
 import {formatOf,compatibleTools,ckTableControls,ckImageControls,ckBlocks,inspectHTML} from './compat.js'
 export {inspectHTML}
 import {createEngine, labels} from './engine.js'
 import {tableActions} from './tables.js'
-import {fonts,blocks,paragraph,clean,check,color,family,imageFields,mediaFields,tableFields} from './formats.js'
+import {metrics,defaults,validateLayout,fonts,blocks,paragraph,clean,check,color,family,imageFields,mediaFields,tableFields} from './formats.js'
 export {fonts,blocks,imageFields,mediaFields,tableFields}
 export const themeRules={accent:color,paper:color,ink:color,rule:color,radius:[0,28],spacing:[0,16],control:[30,60],shadow:['none','soft','strong'],uiFont:family,border:[0,4]}
 
@@ -19,13 +20,9 @@ export const profiles = Object.freeze({
 })
 export const tools = Object.freeze(labels)
 export const contextTools = Object.freeze({...Object.fromEntries(Object.entries(tableActions).map(([id,[label]]) => [id,label])),
-  editMedia:'Edit media',removeMedia:'Remove media',editImage:'Edit image',removeImage:'Remove image'})
-const metrics = {
-  indent:['First-line indent',0,96,1,'px'], gap:['Paragraph gap',0,64,1,'px'],
-  lineHeight:['Line height',1,3,0.05,''], fontSize:['Text size',12,40,1,'px'], padding:['Padding',0,96,1,'px'],
-}
-const defaults = {indent:0,gap:12,lineHeight:1.6,fontSize:17,padding:24}
-const dynamic = ['theme','fonts','blockStyles','paragraphDefaults','tableControls','mediaControls','mediaLimitMB','features','toolbar','layout','panels','contextTools','layoutControls','imageControls','readOnly','disabled','placeholder']
+  editCaption:'Edit caption',editMedia:'Edit media',removeMedia:'Remove media',editImage:'Edit image',removeImage:'Remove image'})
+const toolboxKeys=['toolbarPosition','toolbarVisible','toolbarSticky','toolbarExpanded','toolbarSettings']
+const dynamic = [...toolboxKeys,'theme','fonts','blockStyles','paragraphDefaults','tableControls','mediaControls','mediaLimitMB','features','toolbar','layout','panels','contextTools','layoutControls','imageControls','readOnly','disabled','placeholder']
 const nativeModes = ['input','textarea']
 const isNative = mode => nativeModes.includes(mode)
 const allModes = [...nativeModes,'plain','rich']
@@ -37,15 +34,21 @@ export function resolveConfig(options = {}) {
   const {mode='rich',extensions={}} = options
   if (!allModes.includes(mode)) throw new Error('Unknown editor mode')
   const rich = mode === 'rich', native = isNative(mode)
-  const ck=formatOf(options)==='ckeditor5'
-  if(ck&&!rich)throw Error('CKEditor compatibility requires rich mode')
+  const ck=formatOf(options)==='rich-html'
+  if(ck&&!rich)throw Error('Rich HTML compatibility requires rich mode')
   const preset = rich ? 'standard' : 'bare'
   let toolbar = options.toolbar ?? options.profile ?? preset
+  const full=toolbar==='standard'||Array.isArray(toolbar)&&toolbar.join(' ')===profiles.standard
+  const toolbarPosition=options.toolbarPosition??'top'
+  if(!['top','left','right'].includes(toolbarPosition))throw Error('Unsupported toolbar position')
+  for(const key of toolboxKeys.slice(1))if(options[key]!==undefined&&typeof options[key]!=='boolean')throw Error('Invalid '+key)
   if (toolbar === false) toolbar = []
   if (typeof toolbar === 'string') {
     if (!Object.hasOwn(profiles,toolbar)) throw new Error('Unknown toolbar')
     toolbar = profiles[toolbar].split(' ').filter(Boolean)
   }
+  const migrate=id=>['revisions','officePaste'].includes(id)?[]:id==='characters'?['symbols','emoji']:[id]
+  if(Array.isArray(toolbar))toolbar=toolbar.flatMap(migrate)
   for (const [id,extension] of Object.entries(extensions)) {
     if (!/^[a-z][a-z0-9_]*$/i.test(id) || id in tools || !extension?.label || typeof extension.command !== 'function')
       throw new Error('Invalid editor extension')
@@ -57,9 +60,10 @@ export function resolveConfig(options = {}) {
       throw new Error('Invalid panel extension')
     panels.push(id)
   }
-  const catalog=options.fonts??fonts
+  const legacyFonts=[...fonts,'Georgia','Arial','Verdana','Garamond','Times New Roman','Courier New']
+  const catalog=Array.isArray(options.fonts)&&options.fonts.join()===legacyFonts.join()?fonts:options.fonts??fonts
   if(!Array.isArray(catalog)||catalog.some(f=>!check(f,family)))throw Error('Invalid font list')
-  const features=clean(options.features||{},Object.fromEntries([...commands,...Object.keys(contextTools)].map(k=>[k,v=>typeof v==='boolean'])))
+  const features=clean(Object.fromEntries(Object.entries(options.features||{}).flatMap(([k,v])=>migrate(k).map(id=>[id,v]))),Object.fromEntries([...commands,...Object.keys(contextTools)].map(k=>[k,v=>typeof v==='boolean'])))
   if(ck)for(const command of Object.keys(tools)){
     if(compatibleTools.has(command)||options.compatibility.extended&&extendedTools.includes(command))continue
     if(options.footnotes&&['note','review'].includes(command))continue
@@ -71,19 +75,19 @@ export function resolveConfig(options = {}) {
   const layout = {...options.layout}
   const allowed = Object.keys(metrics).filter(key => key !== 'gap' || !native)
   validateList(Object.keys(layout),allowed)
-  for (const [key,value] of Object.entries(layout)) {
-    const [,min,max] = metrics[key]
-    if (!Number.isFinite(value) || value < min || value > max) throw new RangeError('Invalid layout value for '+key)
-  }
-  return {mode,features,mediaLimitMB,theme:clean(options.theme||{},themeRules),fonts:[...new Set(catalog)],
+  validateLayout(layout)
+  return {mode,features,mediaLimitMB,toolbarPosition,
+    toolbarVisible:options.toolbarVisible??!!toolbar.length,
+    toolbarSticky:toolbarPosition!=='top'||options.toolbarSticky!==false,
+    toolbarExpanded:!!options.toolbarExpanded,toolbarSettings:options.toolbarSettings??full,theme:clean(options.theme||{},themeRules),fonts:[...new Set(catalog)],
     blockStyles:restricted(options.blockStyles,Object.keys(blocks),options.compatibility?.extended?[...ckBlocks,'pre']:ckBlocks),
     paragraphDefaults:clean(options.paragraphDefaults||{},{...paragraph,preset:[1,192],font:family}),
-    tableControls:restricted(options.tableControls,tableFields,ckTableControls),
+    tableControls:restricted(options.tableControls,tableFields,options.compatibility?.extended?[...ckTableControls,'caption','width','align','fill','padding','vertical','textAlign','border','clear']:ckTableControls),
     mediaControls:validateList(options.mediaControls??mediaFields,mediaFields),
     toolbar:validateList(toolbar,commands),layout,
     panels:validateList(options.panels ?? (rich ? ['table','image','media'] : []),panels),
     contextTools:validateList(options.contextTools ?? (rich ? Object.keys(contextTools) : []),rich ? Object.keys(contextTools) : []),
-    imageControls:restricted(options.imageControls,imageFields,options.compatibility?.extended?[...ckImageControls,'align','position','width','print']:ckImageControls),
+    imageControls:restricted(options.imageControls,ck?[...imageFields,'link']:imageFields,options.compatibility?.extended?[...ckImageControls,'align','position','width','print']:ckImageControls),
     layoutControls:validateList(options.layoutControls ?? allowed,allowed),
     readOnly:!!options.readOnly,disabled:!!options.disabled,placeholder:options.placeholder || ''}
 }
@@ -112,7 +116,7 @@ function nativeField(root,options,changed) {
 }
 
 export function createEditor(mount,options = {}) {
-  if(options.footnotes!==undefined&&formatOf(options)!=='ckeditor5')throw Error('Paired footnotes require CKEditor format')
+  if(options.footnotes!==undefined&&formatOf(options)!=='rich-html')throw Error('Paired footnotes require Rich HTML format')
   const saving=autosave(options.autosave)
   if(options.autosave&&(options.mode??'rich')!=='rich')throw Error('Autosave requires a rich document')
   let config = resolveConfig(options)
@@ -133,16 +137,21 @@ export function createEditor(mount,options = {}) {
     stats.textContent = words + (words === 1 ? ' word' : ' words') + '  ·  ' +
       (options.maxLength != null ? text.length+' / '+options.maxLength : Array.from(text).length)+' characters'
   }
+  let countTimer
   function changed(value) {
-    count()
+    if(!stats.hidden){
+      clearTimeout(countTimer)
+      countTimer=setTimeout(()=>{countTimer=null;count()},180)
+    }
     for (const {controller} of extraPanels.values()) controller?.update?.(value)
     saving?.update(engine.getDocument())
     options.onChange?.(value)
     if(mode==='rich')options.onDocumentChange?.(engine.getDocument())
   }
-  const engine = (isNative(mode) ? nativeField : createEngine)(root,{...options,...config},changed)
+  const engine = (isNative(mode) ? nativeField : createEngine)(root,{...options,...config,configureToolbox:configure},changed)
   const {element} = engine
   const cleanup = new AbortController()
+  const copy=copyControl(root,engine,options,cleanup.signal)
   for (const type of ['focus','blur','keydown']) {
     const handler = options[{focus:'onFocus',blur:'onBlur',keydown:'onKeyDown'}[type]]
     if (handler) element.addEventListener(type,handler,{capture:true,signal:cleanup.signal})
@@ -166,8 +175,13 @@ export function createEditor(mount,options = {}) {
       else root.style.setProperty('--qt-'+k,typeof v==='number'&&k!=='leading'?v+'px':String(v))
     }
     engine.configure(config)
+    copy.configure(config)
     stats.hidden = !config.panels.includes('stats') || options.type === 'password'
-    count()
+    if(stats.hidden){
+      clearTimeout(countTimer)
+      countTimer=null
+      stats.textContent=''
+    }else count()
     for (const [id,renderer] of Object.entries(options.panelExtensions ?? {})) {
       if (!config.panels.includes(id)) {
         extraPanels.get(id)?.destroy()
@@ -216,6 +230,7 @@ export function createEditor(mount,options = {}) {
       patch=settings
     }
     validateList(Object.keys(patch),dynamic)
+    if(patch.toolbar!==undefined&&!('toolbarVisible' in patch))patch={toolbarVisible:undefined,toolbarSettings:options.toolbarSettings,...patch}
     config = resolveConfig({...config,footnotes:options.footnotes,compatibility:options.compatibility,...patch,extensions:options.extensions,panelExtensions:options.panelExtensions,layout:{...config.layout,...patch.layout}})
     render()
     options.onConfigChange?.(structuredClone({...config,...(options.compatibility?{compatibility:options.compatibility}:{})}))
@@ -224,7 +239,7 @@ export function createEditor(mount,options = {}) {
   mount.append(root)
   if (element.form) element.form.addEventListener('reset',() => queueMicrotask(count),{signal:cleanup.signal})
   return {
-    element,root,configure,
+    element,root,configure,copyAllText:copy.copyAllText,
     refreshImages(){for(const frame of element.querySelectorAll('.qt-asset-actions'))frame.dispatchEvent(new Event('qt-refresh'))},
     getConfig:() => structuredClone({...config,...(options.compatibility?{compatibility:options.compatibility}:{})}),
     flush:()=>saving?.flush()??Promise.resolve(),
@@ -250,6 +265,17 @@ export function createEditor(mount,options = {}) {
       count()
       for (const {controller} of extraPanels.values()) controller?.update?.(engine.getValue())
     },
-    destroy() {saving?.reset();cleanup.abort(); for(const item of extraPanels.values()) item.destroy();extraPanels.clear();engine.destroy();root.remove()},
+    destroy() {
+      if(cleanup.signal.aborted)return
+      clearTimeout(countTimer)
+      cleanup.abort()
+      try{
+        saving?.reset()
+        for(const item of extraPanels.values())item.destroy()
+      }finally{
+        extraPanels.clear()
+        try{engine.destroy()}finally{root.remove()}
+      }
+    },
   }
 }

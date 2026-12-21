@@ -1,6 +1,6 @@
 {
   "name": "@quillen-labs/text",
-  "version": "0.5.0-alpha.3",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "author": "Quillen Labs",
@@ -49,6 +49,8 @@
   },
   "exports": {
     ".": "./src/editor.js",
+    "./fields": "./src/fields.js",
+    "./fields.css": "./src/fields.css",
     "./react": "./src/react.js",
     "./style.css": "./src/style.css"
   }

@@ -21,7 +21,7 @@ npm test
 
 The build produces npm archives and a SHA-256 manifest under dist. Tests install those exact archives into a temporary project, compare the declared and runtime exports, type-check each documented example and mount it in three browsers. The package manager needs network access or a populated cache. Browser examples run offline on a simulated secure origin.
 
-Start with a single engine and pin its version. The package guides explain stylesheet imports and peer requirements. [Contributions](CONTRIBUTING.md) and [security reports](SECURITY.md) are welcome.
+Start with a single engine and pin its version. See [Engine releases](docs/releases.md) for the version policy. The package guides explain stylesheet imports and peer requirements. [Contributions](CONTRIBUTING.md) and [security reports](SECURITY.md) are welcome.
 
 ## License
 

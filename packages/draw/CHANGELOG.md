@@ -1,5 +1,15 @@
 # QuillenDraw changes
 
+## 1.0.0
+
+First stable release. Save editable scenes as .qdraw files. Keep the source if a scene or image fails validation. Use PNG for a rendered copy.
+
+## 1.0.0-rc.1
+
+Scene and PNG size checks run before image replacement. Keep the current scene when a file fails validation.
+
+Variable ink, themes, local handwriting fonts, sketch previews and editable text.
+
 ## 0.4.1-preview.1 · Preview
 
 Show a visible keyboard focus ring when entering the editor.
